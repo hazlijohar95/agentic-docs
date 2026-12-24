@@ -16,6 +16,7 @@ import { SAVE_LABELS, useSaving } from "./useSaving.ts";
 import { ChecksView } from "./views/ChecksView.tsx";
 import { InputsView } from "./views/InputsView.tsx";
 import { ReportView } from "./views/ReportView.tsx";
+import { Mark } from "./Mark.tsx";
 
 const CHECK_TINT = "#ffe9a8";
 const TOP_LEFT = { row: 0, col: 0 };
@@ -398,7 +399,7 @@ export function Workspace({
     <div className="workspace" inert={!visible}>
       <header>
         <a className="home-link" href="#" title="All jobs">
-          Agentic Docs
+          <Mark /> Agentic Docs
         </a>
         <span className="workbook-name">{fileName}</span>
         <span className="save-state" role="status">
@@ -509,7 +510,7 @@ export function Workspace({
               />
             )}
             <div className="sheet" onKeyDownCapture={moveAfterEnter}>
-              <XlsxViewer controller={controller} height="100%" rounded={false} showDefaultToolbar={false} selectionColor="#1d5c4a" getCellStyle={getCellStyle} />
+              <XlsxViewer controller={controller} height="100%" rounded={false} showDefaultToolbar={false} selectionColor="#1018eb" getCellStyle={getCellStyle} />
             </div>
             <div className="sheet-tabs">
               <div className="tabs">

@@ -17,7 +17,7 @@ type Worksheet = NonNullable<ReturnType<XlsxViewerController["getActiveWorksheet
 
 const PIXELS_PER_CHARACTER = 7.5;
 const DEFAULT_COLUMN_CHARACTERS = 8.43;
-const HEADER_FILL = "E3EDE8";
+const HEADER_FILL = "F0F0F0";
 
 export const cellKey = (sheetName: string, { row, col }: XlsxCellAddress) => `${sheetName}\n${row}:${col}`;
 

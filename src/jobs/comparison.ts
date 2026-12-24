@@ -44,7 +44,7 @@ export interface ComparisonJob extends Job {
 }
 
 const solid = (hex: string): XlsxCellStyleInput["fill"] => ({ fillType: "solid", color: { colorType: "rgb", hex } });
-const HEADING: XlsxCellStyleInput = { font: { bold: true }, fill: solid("E3EDE8") };
+const HEADING: XlsxCellStyleInput = { font: { bold: true }, fill: solid("F0F0F0") };
 const AMOUNT_HEADING: XlsxCellStyleInput = { ...HEADING, alignment: { horizontal: "right" } };
 // For formulas that return text. The grid draws cells without a number format smaller, and "@" would turn an edited formula into text.
 const TEXT_RESULT: XlsxCellStyleInput = { numberFormat: { formatString: ";;;@" } };

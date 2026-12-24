@@ -6,6 +6,7 @@ import type { SavedFile } from "../lib/saved.ts";
 import { compareFigures, type FigureChange, type Figures, type Rows, type Shown } from "../office/figures.ts";
 import { SAVE_LABELS, useSaving } from "../useSaving.ts";
 import { type EditorHandle, type EditorState, messageOf } from "./editor.ts";
+import { Mark } from "../Mark.tsx";
 
 const EDITORS = { document: lazy(() => import("./DocumentEditor.tsx")), slides: lazy(() => import("./SlidesEditor.tsx")) };
 /** Reading and changing the linked figures in a file. */
@@ -116,7 +117,7 @@ export function OutputScreen({ kind, id, savedAt, file, fileName, source: initia
     <div className="workspace">
       <header>
         <a className="home-link" href="#" title="All jobs">
-          Agentic Docs
+          <Mark /> Agentic Docs
         </a>
         <span className="workbook-name">{fileName}</span>
         <span className="save-state" role="status">
