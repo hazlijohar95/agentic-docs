@@ -59,3 +59,7 @@ Its results are tested against answers read from Google Sheets, but it can still
 ## Built with
 
 The spreadsheet view is [`@extend-ai/react-xlsx`](https://github.com/extend-hq/react-xlsx) (MIT). The engine comes from [duke-sheets](https://github.com/guseggert/duke-sheets) (MIT, `engine/LICENSE`).
+
+## Licence
+
+MIT, see `LICENSE`. The engine keeps its original copyright notice in `engine/LICENSE`.
