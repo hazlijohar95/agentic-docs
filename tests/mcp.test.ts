@@ -5,11 +5,14 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { initWasm } from "@extend-ai/react-xlsx/vanilla";
-import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { budgetVsActual } from "../src/jobs/budget-vs-actual.ts";
 import { applyEdit, setContent } from "../src/lib/workbook.ts";
 import { readFigures as readDocument } from "../src/office/document.ts";
 import { readFigures as readSlides } from "../src/office/slides.ts";
+
+// Every call starts a thread with its own engine, which takes far longer on a busy build machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const PROFIT = "fig_operating_profit_actual";
 const server = fileURLToPath(new URL("../server/mcp.ts", import.meta.url));

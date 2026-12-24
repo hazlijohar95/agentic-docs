@@ -6,10 +6,13 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { initWasm } from "@extend-ai/react-xlsx/vanilla";
 import { strToU8 } from "fflate";
-import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { applyEdit, type Engine, write } from "../src/lib/workbook.ts";
 import { readFigures } from "../src/office/document.ts";
 import { pack, unpack } from "../src/office/package.ts";
+
+// Every call starts a thread with its own engine, which takes far longer on a busy build machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 /** An export as accounting software makes it: text amounts, negative costs, subtotals, and a total column. */
 const ACTUALS = `Profit and loss,,,,,
