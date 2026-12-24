@@ -1,6 +1,6 @@
 # Agentic Docs
 
-A workspace for finance work. You pick a job, such as budget vs actual, and it opens as a real Excel workbook with a report, an inputs form and checks around it. From the report you can write a Word memo or make PowerPoint slides whose figures stay linked to the workbook. PDFs, scans and photos can be turned into rows, with every cell linked to the place it came from.
+A workspace for finance work. You pick a job, budget vs actual or this year vs last year, and it opens as a real Excel workbook with a report, an inputs form and checks around it. From the report you can write a Word memo or make PowerPoint slides whose figures stay linked to the workbook. PDFs, scans and photos can be turned into rows, with every cell linked to the place it came from.
 
 This is a prototype: suggestions follow fixed rules, there are no accounts, and files are saved only in the browser you use.
 
@@ -119,16 +119,16 @@ For Claude Desktop and other apps, put this in their MCP settings, with full pat
 }
 ```
 
-Then ask, for example: "Compare actuals.csv with budget.xlsx in a new workbook and write a memo about it", or "Update the board memo from Budget vs actual.xlsx."
+Then ask, for example: "Compare actuals.csv with budget.xlsx in a new workbook and write a memo about it", "There is no budget, so compare with last year instead", or "Update the board memo from Budget vs actual.xlsx."
 
 | Tool | What it does |
 | --- | --- |
 | `list_files` | Lists the spreadsheets, memos and slides in your folders, newest first |
 | `read_spreadsheet` | Shows the cells of any Excel or CSV file as they were saved |
-| `start_budget_vs_actual` | Makes a new workbook without accounts |
-| `import_accounts` | Fills Actuals or Budget from a file. The agent names the columns and rows, and which accounts, such as interest and tax, come below operating profit |
-| `write_accounts` | Fills Actuals or Budget with amounts that aren't in a spreadsheet |
-| `compare_with_budget` | Builds the Variance sheet and answers with the report |
+| `start_comparison` | Makes a new workbook without accounts, to compare actuals with a budget or with last year |
+| `import_accounts` | Fills Actuals, Budget or Last year from a file. The agent names the columns and rows, and which accounts, such as interest and tax, come below operating profit |
+| `write_accounts` | Fills one of them with amounts that aren't in a spreadsheet |
+| `compare_accounts` | Builds the Variance sheet and answers with the report |
 | `read_report` | Reads the totals, marked variances, failed checks and warnings |
 | `set_cells` | Changes a comment, an input or an amount |
 | `create_document` | Makes a memo or slides |
@@ -154,7 +154,7 @@ The workbook is the only place figures are kept. Everything else reads it or pro
 | Job | `src/jobs/` | A starting workbook with its commands, inputs, checks, report, and what a memo and slides say about it. The screens are the same for every job. |
 | Figure | `src/office/figures.ts` | A text, table or chart from the workbook, under a key. Documents and slides are made from figures and refreshed from them. |
 
-To add a job, copy `src/jobs/budget-vs-actual.ts`, change it, and list it in `src/jobs/index.ts`.
+To compare actuals with something else, copy `src/jobs/year-on-year.ts`. Another kind of job is a `Job` from `src/jobs/job.ts`, as `src/jobs/comparison.ts` makes one. List it in `src/jobs/index.ts`.
 
 ### Documents and slides
 

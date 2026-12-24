@@ -77,7 +77,7 @@ afterAll(async () => {
 beforeEach(async () => {
   rmSync(at(book), { force: true });
   writeFileSync(at("actuals.csv"), ACTUALS);
-  await call("start_budget_vs_actual", { save_as: book, company: "Example Trading", period: "January and February 2026", currency: "MYR" });
+  await call("start_comparison", { against: "budget", save_as: book, company: "Example Trading", period: "January and February 2026", currency: "MYR" });
 });
 
 test("goes from an export to a memo without opening the app", async () => {
@@ -93,10 +93,10 @@ test("goes from an export to a memo without opening the app", async () => {
     skipped: [{ row: 5, label: "Income", reason: "no amounts" }, { row: 8, label: "Total income", reason: "a total" }, { row: 9, label: "Expenses", reason: "no amounts" }, { row: 13, label: "Total expenses", reason: "a total" }],
     report: null,
   });
-  expect(await refusal("compare_with_budget", { workbook: book })).toContain("The Budget sheet has no accounts yet.");
+  expect(await refusal("compare_accounts", { workbook: book })).toContain("The Budget sheet has no accounts yet.");
 
   await call("write_accounts", { workbook: book, sheet: "Budget", periods: PERIODS.map(({ name }) => name), accounts: BUDGET });
-  const compared = (await call("compare_with_budget", { workbook: book })).answer;
+  const compared = (await call("compare_accounts", { workbook: book })).answer;
   expect(compared.inputs.Company).toEqual({ cell: "Inputs!B3", value: "Example Trading" });
   expect(compared.report.totals).toEqual([
     { label: "Total revenue", actual: 240_000.5, budget: 240_000, variance: 0.5 },
@@ -125,7 +125,7 @@ test("goes from an export to a memo without opening the app", async () => {
 test("importing again after comparing covers the new accounts and keeps comments", async () => {
   const names = PERIODS.map(({ name }) => name);
   for (const sheet of ["Actuals", "Budget"]) await call("write_accounts", { workbook: book, sheet, periods: names, accounts: BUDGET.map((line) => ({ ...line, amounts: sheet === "Actuals" ? [50_000, 90_000] : line.amounts })) });
-  await call("compare_with_budget", { workbook: book });
+  await call("compare_accounts", { workbook: book });
   await call("set_cells", { workbook: book, cells: [{ cell: "Variance!I5", value: "Known." }] });
   const { answer } = await call("import_accounts", { workbook: book, sheet: "Actuals", source: "actuals.csv", ...FROM_CSV });
   expect(answer.report.totals[2]).toMatchObject({ actual: 75_500.5 });
@@ -186,7 +186,7 @@ test("an import that isn't clear changes nothing", async () => {
 
 test("cells keep their formulas and their kind of content", async () => {
   for (const sheet of ["Actuals", "Budget"]) await call("write_accounts", { workbook: book, sheet, periods: ["Jan 2026", "Feb 2026"], accounts: BUDGET });
-  await call("compare_with_budget", { workbook: book });
+  await call("compare_accounts", { workbook: book });
   const wrong: [string, string | number, string][] = [
     ["Variance!D2", 5, "it has a formula"],
     ["Variance!I2", "=1+1", "formulas can't be written"],
@@ -207,9 +207,9 @@ test("a workbook with something that can't be kept is left alone", async () => {
   writeFileSync(at(book), pack({ ...parts, "xl/threadedComments/threadedComment1.xml": strToU8("<x/>"), "xl/vbaProject.bin": strToU8("x") }));
   expect(await refusal("set_cells", { workbook: book, cells: [{ cell: "Inputs!B3", value: "Changed" }] })).toContain("would lose its comment threads, macros");
   writeFileSync(at("book.xlsm"), readFileSync(at(book)));
-  expect((await call("compare_with_budget", { workbook: "book.xlsm" })).text).toContain("Only an .xlsx workbook");
+  expect((await call("compare_accounts", { workbook: "book.xlsm" })).text).toContain("Only an .xlsx workbook");
   writeFileSync(at("other.xlsx"), readFileSync(new URL("../public/blank.xlsx", import.meta.url)));
-  expect((await call("read_report", { workbook: "other.xlsx" })).text).toContain("isn't a budget vs actual workbook");
+  expect((await call("read_report", { workbook: "other.xlsx" })).text).toContain("wasn't made here");
 });
 
 test("a subtotal with the code of its heading isn't imported as an account", async () => {
@@ -220,4 +220,26 @@ test("a subtotal with the code of its heading isn't imported as an account", asy
   const { answer } = await call("import_accounts", { workbook: book, sheet: "Actuals", source: "export.csv", code_column: "A", account_column: "B", periods: [{ name: "Jun 2025", column: "C" }], blocks });
   expect(answer).toMatchObject({ accountsWritten: 3, totalsWritten: { Cost: { "Jun 2025": 540 }, "Other cost": { "Jun 2025": 10 } } });
   expect(answer.skipped).toEqual(expect.arrayContaining([{ row: 4, label: "Total Payroll", reason: "a total" }, { row: 6, label: "TOTAL EXPENSES", reason: "a total" }]));
+});
+
+test("compares with last year when there is no budget", async () => {
+  const yearly = "yearly.xlsx";
+  rmSync(at(yearly), { force: true });
+  await call("start_comparison", { against: "last_year", save_as: yearly, company: "Example Trading", period: "January and February 2026", currency: "MYR" });
+  await call("import_accounts", { workbook: yearly, sheet: "Actuals", source: "actuals.csv", ...FROM_CSV });
+  const other = await call("write_accounts", { workbook: yearly, sheet: "Budget", periods: ["Jan 2026", "Feb 2026"], accounts: BUDGET });
+  expect(other).toMatchObject({ isError: true, text: expect.stringContaining("It compares Actuals with Last year.") });
+  const same = await call("write_accounts", { workbook: yearly, sheet: "Last year", periods: ["Jan 2026", "Feb 2026"], accounts: BUDGET });
+  expect(same.answer.failedChecks).toContainEqual(expect.objectContaining({ title: "Last year has the same periods, one year earlier", cell: "Last year!D1" }));
+
+  await call("write_accounts", { workbook: yearly, sheet: "Last year", periods: ["Jan 2025", "Feb 2025"], accounts: BUDGET });
+  const { answer } = await call("compare_accounts", { workbook: yearly });
+  expect(answer.report.totals.at(-1)).toEqual({ label: "Operating profit", actual: 75_500.5, "last year": 100_000, variance: -24_499.5 });
+  expect(answer.failedChecks.map(({ title }: { title: string }) => title)).toEqual(["Every marked variance is explained"]);
+  const changed = await call("set_cells", { workbook: yearly, cells: [{ cell: "Last year!D2", value: 111_000 }] });
+  expect(changed.answer.report.totals[0]).toMatchObject({ "last year": 241_000 });
+  expect((await call("create_document", { workbook: yearly, save_as: "yearly.docx" })).isError).toBe(false);
+  const text = JSON.stringify(readFigures(new Uint8Array(readFileSync(at("yearly.docx")))));
+  expect(text).toContain("worse than last year");
+  expect(text).not.toMatch(/budget/i);
 });

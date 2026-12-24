@@ -44,15 +44,30 @@ export interface Problem {
   cell: CellRef;
 }
 
+/** How to name what the actuals are compared with. */
+export interface BasisWords {
+  /** As a heading: Budget, Last year. */
+  heading: string;
+  /** After "better than": budget, last year. */
+  than: string;
+  /** After "compare with": the budget, last year. */
+  the: string;
+  /** Instead of a percentage when there is nothing to compare with. */
+  none: string;
+}
+
 export interface Comparison {
   label: string;
   actual: number;
-  budget: number;
-  /** Positive is better than budget, for revenue and for costs. */
+  /** The amount it is compared with. */
+  base: number;
+  /** Positive is better, for revenue and for costs. */
   variance: number;
 }
 
 export interface Report {
+  title: string;
+  basis: BasisWords;
   company: string;
   period: string;
   currency: string;

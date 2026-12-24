@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { comparedJson, updatedJson } from "./answer.ts";
-import { ACCOUNT_TYPES } from "../src/jobs/budget-vs-actual.ts";
+import { ACCOUNT_TYPES } from "../src/jobs/comparison.ts";
 import { openFolders } from "./files.ts";
 import type { OfficeResult, OfficeTask } from "./office.ts";
 import { createRunner, OFFICE_WORKER, WORKBOOK_WORKER } from "./runner.ts";
@@ -15,9 +15,9 @@ import type { WorkbookResult, WorkbookTask } from "./workbook.ts";
  */
 type Folders = Awaited<ReturnType<typeof openFolders>>;
 
-const INSTRUCTIONS = `Compares a budget with actuals in an Excel workbook, and makes memos (.docx) and slides (.pptx) with figures that stay linked to it. The workbook is the only source of the numbers.
+const INSTRUCTIONS = `Compares actuals with a budget or with last year in an Excel workbook, and makes memos (.docx) and slides (.pptx) with figures that stay linked to it. The workbook is the only source of the numbers.
 When the user doesn't name a file, look for it with list_files. If more than one could be meant, ask which.
-From an accounting export to a memo: read_spreadsheet to see its layout, start_budget_vs_actual, import_accounts for Actuals and for Budget, compare_with_budget, set_cells for the comments, create_document.
+From an accounting export to a memo: read_spreadsheet to see its layout, start_comparison, import_accounts for Actuals and for Budget or Last year, compare_accounts, set_cells for the comments, create_document.
 Import from a file whenever there is one, instead of typing its numbers. Never work out a result yourself: the workbook calculates it. After an import, check that totalsWritten agrees with the totals in the source, and tell the user which rows were skipped.
 The workbook doesn't say why a variance happened. Ask the user for the reasons and never make one up.
 Tell the user about every failed check and warning, because each means that a number may be wrong, and about every figure an update left alone.
@@ -30,8 +30,9 @@ const STATUSES = `Each difference has the old value in the file, the new value i
 
 const workbook = z.string().describe("Path of the Excel workbook (.xlsx or .xlsm)");
 const file = z.string().describe("Path of the memo (.docx) or slides (.pptx)");
-const REPORT = "Answers with the inputs, the totals, the marked variances with the cell for each comment, the checks that failed and the warnings. A positive variance is better than budget, for revenue and for costs.";
-const sourceSheet = z.enum(["Actuals", "Budget"]).describe("The sheet to fill. Everything on it is replaced.");
+const REPORT = "Answers with the inputs, the totals, the marked variances with the cell for each comment, the checks that failed and the warnings. A positive variance is better, for revenue and for costs.";
+const sourceSheet = z.enum(["Actuals", "Budget", "Last year"]).describe("The sheet to fill. Everything on it is replaced. A workbook has either Budget or Last year.");
+const period = z.string().describe("Such as Jan 2026. Budget has the same names as Actuals. Last year has its own, such as Jan 2025.");
 const type = z.enum(ACCOUNT_TYPES).describe("Revenue and Cost make up operating profit. Use Other income and Other cost for what comes below it, such as interest, tax and one-off gains or losses.");
 const json = (answer: object) => ({ content: [{ type: "text" as const, text: JSON.stringify(answer) }] });
 
@@ -79,23 +80,24 @@ function createServer(folders: Folders) {
   );
 
   server.registerTool(
-    "start_budget_vs_actual",
+    "start_comparison",
     {
-      title: "Start a budget vs actual",
-      description: "Makes a new workbook to compare a budget with actuals, without any accounts yet. Never overwrites a file.",
+      title: "Start a comparison",
+      description: "Makes a new workbook to compare actuals with a budget or with last year, without any accounts yet. Never overwrites a file.",
       inputSchema: z.object({
         save_as: z.string().describe("Path of the new workbook. It ends in .xlsx."),
+        against: z.enum(["budget", "last_year"]).describe("Use last_year when there is no budget and the user agrees. Never fill a budget with last year's figures."),
         company: z.string().min(1),
         period: z.string().min(1).describe("The whole period, such as January to March 2026"),
         currency: z.string().min(1).describe("Such as USD"),
         mark_from_amount: z.number().min(0).default(10_000).describe("A variance is marked only when it reaches this amount and the share below. Tell the user which limits you used."),
-        mark_from_share: z.number().min(0).max(1).default(0.05).describe("Share of the budget: 0.05 is 5%."),
+        mark_from_share: z.number().min(0).max(1).default(0.05).describe("Share of the budget or of last year: 0.05 is 5%."),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async ({ save_as, company, period, currency, mark_from_amount: amount, mark_from_share: share }) => {
+    async ({ save_as, against, company, period, currency, mark_from_amount: amount, mark_from_share: share }) => {
       if (extname(save_as).toLowerCase() !== ".xlsx") throw new Error("`save_as` has to end in .xlsx.");
-      const { file } = await runWorkbook({ action: "start", inputs: { company, period, currency, amount, share } });
+      const { file } = await runWorkbook({ action: "start", against, inputs: { company, period, currency, amount, share } });
       return json({ saved: await folders.create(save_as, file!), limits: { amount, share } });
     },
   );
@@ -104,7 +106,7 @@ function createServer(folders: Folders) {
     "import_accounts",
     {
       title: "Import accounts from a file",
-      description: `Fills the Actuals or the Budget sheet from an Excel or CSV file. You say which columns and rows to use, and the numbers are copied without passing through you. Look at the file with read_spreadsheet first.
+      description: `Fills one sheet of the workbook from an Excel or CSV file. You say which columns and rows to use, and the numbers are copied without passing through you. Look at the file with read_spreadsheet first.
 Leave subtotals and headings out of the blocks. Totals and rows without amounts are skipped and listed. Check that no subtotal was imported as an account. A comparison that was already made is made again.`,
       inputSchema: z.object({
         workbook,
@@ -113,7 +115,7 @@ Leave subtotals and headings out of the blocks. Totals and rows without amounts 
         source_sheet: z.string().optional().describe("Not needed when the file has one sheet"),
         code_column: z.string().describe("Column letter of the account codes. Without codes, use the column with the names."),
         account_column: z.string().describe("Column letter of the account names"),
-        periods: z.array(z.object({ name: z.string().describe("Such as Jan 2026. Use the same names for Actuals and Budget."), column: z.string() })).min(1).describe("One for each period to compare. Leave out total and year-to-date columns."),
+        periods: z.array(z.object({ name: period, column: z.string() })).min(1).describe("One for each period to compare. Leave out total and year-to-date columns."),
         blocks: z
           .array(
             z.object({
@@ -150,11 +152,11 @@ Leave subtotals and headings out of the blocks. Totals and rows without amounts 
     "write_accounts",
     {
       title: "Write accounts",
-      description: "Fills the Actuals or the Budget sheet with amounts from the conversation or from a document that isn't a spreadsheet. Use import_accounts when there is an Excel or CSV file. A comparison that was already made is made again.",
+      description: "Fills one sheet of the workbook with amounts from the conversation or from a document that isn't a spreadsheet. Use import_accounts when there is an Excel or CSV file. A comparison that was already made is made again.",
       inputSchema: z.object({
         workbook,
         sheet: sourceSheet,
-        periods: z.array(z.string()).min(1).describe("Such as Jan 2026. Use the same names for Actuals and Budget."),
+        periods: z.array(period).min(1),
         accounts: z
           .array(z.object({ code: z.string(), account: z.string(), type, amounts: z.array(z.number().nullable()).describe("One for each period, or null for none. Normal revenue and normal costs are both positive.") }))
           .min(1),
@@ -166,9 +168,9 @@ Leave subtotals and headings out of the blocks. Totals and rows without amounts 
   );
 
   server.registerTool(
-    "compare_with_budget",
+    "compare_accounts",
     {
-      title: "Compare actuals with budget",
+      title: "Compare the accounts",
       description: `Builds the Variance sheet with formulas and marks the variances that reach both limits. Comments are kept. ${REPORT}`,
       inputSchema: z.object({ workbook }),
       annotations: changes,
@@ -180,7 +182,7 @@ Leave subtotals and headings out of the blocks. Totals and rows without amounts 
     "read_report",
     {
       title: "Read the report",
-      description: `Reads a budget vs actual workbook and changes nothing. ${REPORT}`,
+      description: `Reads a comparison workbook and changes nothing. ${REPORT}`,
       inputSchema: z.object({ workbook }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -191,7 +193,7 @@ Leave subtotals and headings out of the blocks. Totals and rows without amounts 
     "set_cells",
     {
       title: "Set cells",
-      description: "Changes single cells of a budget vs actual workbook: a comment on a variance, an input or an amount. Refuses cells with a formula. Either all cells are changed or none.",
+      description: "Changes single cells of a comparison workbook: a comment on a variance, an input or an amount. Refuses cells with a formula. Either all cells are changed or none.",
       inputSchema: z.object({ workbook, cells: z.array(z.object({ cell: z.string().describe("Such as Variance!I3"), value: z.union([z.string(), z.number()]) })).min(1) }),
       annotations: changes,
     },
@@ -202,7 +204,7 @@ Leave subtotals and headings out of the blocks. Totals and rows without amounts 
     "create_document",
     {
       title: "Create a memo or slides",
-      description: "Makes a Word memo or PowerPoint slides from a workbook that was compared with its budget, with figures that stay linked to it. Never overwrites a file.",
+      description: "Makes a Word memo or PowerPoint slides from a workbook after compare_accounts, with figures that stay linked to it. Never overwrites a file.",
       inputSchema: z.object({ workbook, save_as: z.string().describe("Path of the new file. It ends in .docx for a memo or .pptx for slides.") }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },

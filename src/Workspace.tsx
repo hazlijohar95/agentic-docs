@@ -371,7 +371,7 @@ export function Workspace({
   };
 
   const views = VIEWS.filter(({ id }) => id === "sheet" || job);
-  const unpublished = state?.report ? null : "The report is empty. Compare the actuals with the budget first.";
+  const unpublished = state?.report ? null : "The report is empty. Compare the figures first.";
   const actions: Action[] = [
     ...(job?.commands ?? []).map((command) => ({ ...command, blocked: state?.blocked.get(command) ?? null, run: () => void propose(command) })),
     ...views.filter(({ id }) => id !== view).map((item) => ({ ...item, title: `Go to ${item.title.toLowerCase()}`, blocked: null, run: () => setView(item.id) })),
