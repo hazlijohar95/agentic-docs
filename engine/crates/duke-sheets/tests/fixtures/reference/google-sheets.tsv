@@ -1,0 +1,135 @@
+# formula	expected	tolerance (only where Google Sheets displayed a rounded value)
+# Answers read from Google Sheets on 2026-12-24 for the data in reference.rs.
+# SORT is written with Excel's 1 and -1, where Sheets takes TRUE and FALSE.
+# Lines marked "excel" in the last column follow Excel's documented rule instead; the Sheets answer is noted.
+=SUM(Data!C:C)	186
+=SUM(Data!C:E)	624
+=SUM(Data!3:3)	4280
+=COUNT(Data!A:A)	0
+=COUNTA(Data!A:A)	6
+=SUMIFS(Data!C:C,Data!A:A,"4100")	55
+=SUMIFS(Data!C2:C6,Data!A2:A6,4100)	55
+=SUMIFS(Data!C2:C6,Data!F2:F6,"4100")	55
+=COUNTIF(Data!A2:A6,">=4100")	0
+=COUNTIF(Data!A2:A6,"<>4100")	5
+=COUNTIF(Data!F2:F6,"<>4100")	3
+=COUNTIF(Data!A2:A6,"=4100")	2
+=SUMPRODUCT((Data!A2:A6="4100")*Data!C2:E6)	198
+=SUMPRODUCT(Data!C2:C4*Data!D2:E2)	41400
+=SUMPRODUCT(Data!C2:C4*Data!D2:E3)	#N/A
+=VLOOKUP("4100",Data!A:C,3,FALSE)	50
+=VLOOKUP(4100,Data!A:C,3,FALSE)	#N/A
+=INDEX(Data!C:C,MATCH("5000",Data!A:A,0))	30
+=XLOOKUP("4100",Data!A:A,Data!D:D)	60
+=LET(x,2,x*3)	6
+=LET(x,2,y,x+1,x*y)	6
+=LAMBDA(x,x*2)(4)	8
+=SUM(MAP(Data!C2:C4,LAMBDA(v,v*2)))	360
+=REDUCE(0,Data!C2:C4,LAMBDA(a,v,a+v))	180
+=SUM(BYROW(Data!C2:E3,LAMBDA(r,SUM(r))))	510
+=SUM(SCAN(0,Data!C2:C4,LAMBDA(a,v,a+v)))	430
+=SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c)))	18
+=SUMIF(Data!A:A,"4100",Data!C:C)	55
+=AVERAGEIFS(Data!C:C,Data!B:B,"Revenue")	75
+=MAX(Data!E:E)	120
+=SUMPRODUCT(--(Data!A2:A6="4100"),Data!C2:C6)	55
+=COUNTIF(Data!G2:G6,5)	1
+=COUNTIF(Data!G2:G6,TRUE)	1
+=COUNTIF(Data!G2:G6,1)	0
+=COUNTIF(Data!G2:G6,"")	1
+=COUNTIF(Data!A:A,"4*")	3
+=SUM(Data!$C:$C)	186
+=LET(x,Data!C2:C6,SUM(x)/COUNT(x))	37.2
+=IFERROR(VLOOKUP("zz",Data!A:C,3,FALSE),0)	0
+=SUMIFS(Data!C2:E6,Data!A2:A6,"4100")	#VALUE!
+=LET(f,LAMBDA(a,b,a-b),f(10,4))	6
+=SUMPRODUCT(Data!G2:G6)	10		excel: text and TRUE count as zero (Sheets answers 16)
+=MATCH(4100,Data!F:F,0)	3
+=LET(x,1,LET(x,x+1,x)*10+x)	21
+=SUMPRODUCT(IF(Data!B2:B6="Cost",Data!C2:C6,0))	36
+=SUMPRODUCT(ABS(Data!C2:C6-40))	154
+=SUMPRODUCT(ROUND(Data!C2:C6/3,1))	62
+=SUMPRODUCT(LEN(Data!A2:A6))	19
+=SUMPRODUCT(--(LEFT(Data!A2:A6,1)="4"))	3
+=SUM(Data!C2:INDEX(Data!C:C,4))	180
+=SUM(OFFSET(Data!C1,1,0,COUNTA(Data!A:A)-1,1))	186
+=SUMPRODUCT((Data!B2:B6="Cost")*(Data!C1:E1="Jan")*Data!C2:E6)	36
+=SUMIFS(INDEX(Data!C:E,0,2),Data!B:B,"Revenue")	170
+=SUMPRODUCT(SUMIFS(Data!C:C,Data!A:A,{"4000","5000"}))	130		derived: 100 + 30 (Sheets sums only the first criterion and answers 100)
+=COUNTIFS(Data!B:B,"Cost",Data!C:C,">4")	2
+=TEXT(DATE(2026,3,31),"mmm yyyy")	Mar 2026
+=SUMPRODUCT(Data!C2:C6,Data!D2:D6)	14962
+=SUMPRODUCT(TRANSPOSE(Data!C2:E2)*Data!C2:C4)	19100
+=SUMPRODUCT(MAX((Data!B2:B6="Cost")*Data!C2:C6))	30
+=SUBTOTAL(9,Data!C:C)	186
+=NPV(0.1,Data!C2:E2)	271.98	0.005
+=IRR({-100,60,60})	0.13	0.005
+=SUM(FILTER(Data!C2:C6,Data!B2:B6="Cost"))	36
+=SUM(UNIQUE(Data!F2:F6))	13109
+=INDEX(SORT(Data!C2:C6),1)	1
+=COUNTIF(Data!A2:A6,"<>abc")	4
+=COUNTBLANK(Data!G2:G6)	1
+=EOMONTH(DATE(2026,1,31),1)	46081
+=SUM(BYCOL(Data!C2:E3,LAMBDA(c,MAX(c))))	330
+=SUMPRODUCT((Data!A2:A6="4100")/(Data!C2:C6))	0.22
+=LET(rate,0.1,n,3,ROUND(PMT(rate,n,-1000),2))	402.11
+=LET(a,Data!C2:C6,b,Data!B2:B6,SUM(FILTER(a,b="Revenue")))	150
+=SUMPRODUCT(Data!C2:E2*{1,2,3})	680
+=SUMIF(Data!C2:C6,">"&Data!C4)	150
+=TEXT(0.285,"0%")	29%
+=TEXT("September","")	September
+=TEXT(12200000,"0.00E+00")="1.22E+07"	TRUE
+=TEXT(TRUE,"0")	TRUE
+=TEXT(-1234.5,"#,##0.00;(#,##0.00)")	(1,234.50)
+=TEXT(46112,"dddd, d mmmm yyyy")	Tuesday, 31 March 2026
+=TEXT(1234567,"#,##0.0,")	1,234.6
+=TEXT(0.5,"h:mm AM/PM")	12:00 PM		excel: AM/PM in the case it was written (Sheets answers 12:00 pm in this locale)
+=COUNTA(IF(TRUE,""))	1
+=TYPE(Data!E6)	1
+=MATCH(40,{25;38;40;41},-1)	#N/A		excel: Microsoft's own example of data in the wrong order (Sheets answers 4)
+=MATCH(40,{41;40;38;25},-1)	2
+=SUM(INDEX({1,2,3;4,5,6},0,0))	21
+=IFERROR(NOSUCHFUNCTION(1),7)	7
+=SUMIF(Data!A2:A6,"4100",Data!C2)	55
+=INDEX(SORT(Data!G2:G6),1)	10
+=INDEX(SORT(Data!G2:G6),2)="5"	TRUE
+=INDEX(SORT(Data!G2:G6),3)	x
+=INDEX(SORT(Data!G2:G6),4)	TRUE
+=INDEX(SORT(Data!G2:G6,1,-1),1)	TRUE
+=INDEX(SORT(Data!G2:G6,1,-1),4)	10
+=XMATCH(35,Data!C2:C6,1)	2
+=XMATCH(35,Data!C2:C6,-1)	3
+=XLOOKUP("41*",Data!A2:A6,Data!C2:C6,,2)	50
+=XLOOKUP("4100",Data!A2:A6,Data!C2:C6,,0,-1)	5
+=SUM(XLOOKUP("5000",Data!A2:A6,Data!C2:E6))	93
+=VLOOKUP("41*",Data!A2:C6,3,FALSE)	50
+=VLOOKUP(4500,{4000,1;4100,2;5000,3},2)	2
+=HLOOKUP("Feb",Data!A1:G6,3,FALSE)	60
+=COUNTIFS(Data!C:C,">=30",Data!C:C,"<=50")	2
+=MAXIFS(Data!C:C,Data!B:B,"Cost")	30
+=MINIFS(Data!C:C,Data!B:B,"Nothing")	0
+=AVERAGEIF(Data!A:A,"zz",Data!C:C)	#DIV/0!
+=SUMIFS(Data!C:C,Data!A:A,"<>4100",Data!B:B,"Cost")	36
+=COUNTIF(Data!B:B,"c?st")	3
+=COUNTIF(Data!B:B,"COST")	3
+=SUM(Data!C2:D3 Data!D3:E4)	60		excel: the one cell both ranges share, D3 (Sheets has no intersection operator)
+=ISERROR(VLOOKUP(1,Data!A:C,9,FALSE))	TRUE
+=SUMPRODUCT(--ISNUMBER(Data!G2:G6))	1
+=SUMPRODUCT((MONTH(DATE(2026,{1,2,3},1))=2)*{10,20,30})	20
+=SUMPRODUCT(IFERROR(Data!C2:C6/(Data!C2:C6-1),0)*0+1)	5
+=ROWS(Data!C2:C6)*COLUMNS(Data!C2:E6)	15
+=SUMSQ(Data!C2:C6)	13426
+=DSUM(Data!A1:E6,"Jan",{"Type";"Cost"})	36
+=DSUM(Data!A1:E6,"Jan",{"Type";"Co"})	36
+=DSUM(Data!A1:E6,"Jan",{"Type";"=Co"})	0
+=DSUM(Data!A1:E6,3,{"Code";"4100"})	55
+=DSUM(Data!A1:E6,3,{"Code";4100})	55
+=DSUM(Data!A:E,"Jan",{"Type";"Cost"})	36
+=DSUM(Data!A1:E6,"Jan",{"Type","Feb";"Cost",">5"})	35
+=DSUM(Data!A1:E6,"Jan",{"Type";"C*t"})	36
+=DCOUNT(Data!A1:E6,"Mar",{"Type";"Cost"})	2
+=DCOUNTA(Data!A1:E6,"Code",{"Type";"Cost"})	3
+=DGET(Data!A1:E6,"Feb",{"Code";"5000"})	31
+=DSUM(Data!A1:E6,"Jan",{"Type";"<>Cost"})	150
+=DSUM(Data!A1:F6,"Jan",{"Number";">=4100"})	85
+=DSUM(Data!A1:E6,"Jan",{"Nothing";"x"})	0
