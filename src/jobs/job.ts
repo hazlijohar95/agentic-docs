@@ -57,7 +57,7 @@ export interface Report {
   period: string;
   currency: string;
   totals: Comparison[];
-  lines: (Comparison & { flagged: boolean; comment: string; cell: CellRef })[];
+  lines: (Comparison & { flagged: boolean; comment: string; cell: CellRef; commentCell: CellRef })[];
 }
 
 /** The result of a job as a Word document and as slides. Both take their figures from the same list, by key. */

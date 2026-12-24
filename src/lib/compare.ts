@@ -41,6 +41,27 @@ function readPrintedNumber(quote: string): { magnitudes: number[]; negative: boo
   return { magnitudes: digitsAfter === 3 && !mixed ? [grouped, decimal] : [decimal], negative };
 }
 
+/**
+ * Reads an amount someone typed or exported as text, or null when it isn't clearly one. "1.250" is refused, because it
+ * can be 1250 or 1.25, and so are "Cr" and "Dr", whose sign depends on the account.
+ */
+export function readAmount(text: string): number | null {
+  const plain = text.normalize("NFKC").trim();
+  const unit = plain.replace(/[\d.,'()\s+\-\u2212\u2013]/g, "");
+  if (/^(cr|dr)$/i.test(unit) || !/^([A-Z]{2,3}|[A-Z]{0,2}\p{Sc})?$/u.test(unit)) return null;
+  if (/\d[ ']\d/.test(plain) && !/(?<!\d)\d{1,3}([ ']\d{3})+(?!\d)/.test(plain)) return null;
+  const printed = readPrintedNumber(plain);
+  if (!printed) return null;
+  const [first, second] = printed.magnitudes;
+  if (first === undefined) return null;
+  let amount = first;
+  if (second !== undefined && !plain.includes(",")) {
+    if (/(?<!\d)[1-9]\d{0,2}\.\d{3}(?!\d)/.test(plain)) return null;
+    amount = second;
+  }
+  return printed.negative && amount ? -amount : amount;
+}
+
 function compareDate(value: string, quote: string): string | null {
   const parts = parseIsoDate(value);
   if (!parts) return "This is not a valid date.";

@@ -15,7 +15,7 @@ const TYPES: Record<OutputFormat, string> = {
 };
 
 /** The API for other programs: create, compare and update. Every answer is JSON, so warnings always come with the file. */
-export function createV1(key: string | null, run: Run) {
+export function createV1(key: string | null, run: Run<OfficeTask, OfficeResult>) {
   const v1 = new Hono();
 
   v1.use("*", async (c, next) => {

@@ -6,7 +6,8 @@ import { strFromU8, strToU8, zipSync } from "fflate";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { createApp } from "../server/app.ts";
 import { readKey } from "../server/key.ts";
-import { createRunner } from "../server/runner.ts";
+import type { OfficeResult, OfficeTask } from "../server/office.ts";
+import { createRunner, OFFICE_WORKER } from "../server/runner.ts";
 import { budgetVsActual } from "../src/jobs/budget-vs-actual.ts";
 import { publishWorkbook } from "../src/jobs/publish.ts";
 import { applyEdit, type Edit, type Engine, setContent, write } from "../src/lib/workbook.ts";
@@ -246,7 +247,7 @@ test("a workbook that takes too long is stopped, and the next one still works", 
     for (let row = 0; row < 200; row += 1) write(workbook.getSheetByName("Inputs"), 20 + row, 0, "=1");
   });
   const heavy = rewriteFormula(slow, "SUMPRODUCT((ROW($1:$1000000)*1)*(ROW($1:$1000000)*1))");
-  const once = createRunner({ timeout: 1_500, atOnce: 1, waiting: 1 });
+  const once = createRunner<OfficeTask, OfficeResult>(OFFICE_WORKER, { timeout: 1_500, atOnce: 1, waiting: 1 });
   const [stopped, next, refused] = await Promise.allSettled([
     once({ action: "create", workbook: heavy, format: "docx" }),
     once({ action: "create", workbook, format: "docx" }),

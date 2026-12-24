@@ -21,7 +21,7 @@ export interface OfficeResult {
   warnings: Warning[];
 }
 
-const asset = async (path: string) => new Uint8Array(await readFile(new URL(`../${path}`, import.meta.url)));
+export const asset = async (path: string) => new Uint8Array(await readFile(new URL(`../${path}`, import.meta.url)));
 
 /**
  * The whole API as one function from files to files, without HTTP. It takes files from strangers and blocks while it
@@ -66,7 +66,7 @@ function openOutput(file: Uint8Array): { bytes: Uint8Array; format: OutputFormat
 }
 
 /** Whatever goes wrong while reading an uploaded file is about that file. Its details can quote the content, so they stay here. */
-function reading<T>(name: string, read: () => T): T {
+export function reading<T>(name: string, read: () => T): T {
   try {
     return read();
   } catch (error) {

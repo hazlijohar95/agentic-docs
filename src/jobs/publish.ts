@@ -28,9 +28,7 @@ const CAN_DIFFER = /\b(FORECAST\.ETS|SUMX2PY2|SUMX2MY2|SUMXMY2)\b/i;
 export function publishWorkbook(engine: Engine, bytes: Uint8Array): { publication: Publication; warnings: Warning[] } {
   const workbook = engine.Workbook.fromBytes(bytes);
   try {
-    const formulas = readFormulas(workbook);
-    // This also calculates the workbook.
-    const differences = findDifferences(workbook);
+    const warnings = calculateAndCompare(workbook);
     const job = jobs.find((job) => job.recognizes(workbook));
     if (!job) throw new PublishError("unknown_job", `This workbook wasn't made for a job this version knows. It knows: ${jobs.map(({ title }) => title).join(", ")}.`);
     const report = job.report(workbook);
@@ -38,18 +36,9 @@ export function publishWorkbook(engine: Engine, bytes: Uint8Array): { publicatio
     const problem = job.problem(workbook);
     if (problem) throw new PublishError("unreliable_report", problem.message);
 
-    const warnings: Warning[] = [];
-    const warn = (code: Warning["code"], message: string, cells: Cell[]) => void warnings.push({ code, message, cells: cells.slice(0, MOST_CELLS).map(nameOf) });
-    const [first] = differences;
-    if (first) {
-      warn("differs_from_saved", `${count(differences, "calculates", "calculate")} differently here than in the saved file. ${nameOf(first)} was saved as ${first.saved ?? "empty"} and is ${first.here ?? "empty"} here.`, differences);
+    for (const { title, passed, detail, cell } of job.checks(workbook)) {
+      if (!passed) warnings.push({ code: "check_failed", message: `${title}: ${detail}`, cells: cell ? [nameOf(cell)] : [] });
     }
-    const different = new Set(differences.map(nameOf));
-    const notCompared = formulas.filter((cell) => cell.saved === null && !different.has(nameOf(cell)) && hasResult(workbook, cell));
-    if (notCompared.length) warn("not_compared", `${count(notCompared, "has", "have")} no result in the saved file, so there was nothing to compare with.`, notCompared);
-    const known = formulas.filter(({ formula }) => CAN_DIFFER.test(formula));
-    if (known.length) warn("can_differ_from_excel", `${count(known, "uses", "use")} a function that can give another result here than in Excel.`, known);
-    for (const { title, passed, detail, cell } of job.checks(workbook)) if (!passed) warn("check_failed", `${title}: ${detail}`, cell ? [cell] : []);
     return { publication: job.publish(report), warnings };
   } finally {
     try {
@@ -60,12 +49,30 @@ export function publishWorkbook(engine: Engine, bytes: Uint8Array): { publicatio
   }
 }
 
+/** Calculates a workbook that was just opened, and says where its results may not be those of the program that saved it. */
+export function calculateAndCompare(workbook: Workbook): Warning[] {
+  const formulas = readFormulas(workbook);
+  const differences = findDifferences(workbook);
+  const warnings: Warning[] = [];
+  const warn = (code: Warning["code"], message: string, cells: Cell[]) => void warnings.push({ code, message, cells: cells.slice(0, MOST_CELLS).map(nameOf) });
+  const [first] = differences;
+  if (first) {
+    warn("differs_from_saved", `${count(differences, "calculates", "calculate")} differently here than in the saved file. ${nameOf(first)} was saved as ${first.saved ?? "empty"} and is ${first.here ?? "empty"} here.`, differences);
+  }
+  const different = new Set(differences.map(nameOf));
+  const notCompared = formulas.filter((cell) => cell.saved === null && !different.has(nameOf(cell)) && hasResult(workbook, cell));
+  if (notCompared.length) warn("not_compared", `${count(notCompared, "has", "have")} no result in the saved file, so there was nothing to compare with.`, notCompared);
+  const known = formulas.filter(({ formula }) => CAN_DIFFER.test(formula));
+  if (known.length) warn("can_differ_from_excel", `${count(known, "uses", "use")} a function that can give another result here than in Excel.`, known);
+  return warnings;
+}
+
 interface Cell {
   sheet: string;
   row: number;
   col: number;
 }
 
-const nameOf = ({ sheet, row, col }: Cell) => `${sheet}!${address(row, col)}`;
+export const nameOf = ({ sheet, row, col }: Cell) => `${sheet}!${address(row, col)}`;
 const hasResult = (workbook: Workbook, { sheet, row, col }: Cell) => readValue(workbook.getSheetByName(sheet), row, col) !== null;
 const count = (cells: Cell[], one: string, many: string) => (cells.length === 1 ? `1 formula ${one}` : `${cells.length} formulas ${many}`);

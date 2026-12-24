@@ -6,7 +6,8 @@ import { stream } from "hono/streaming";
 import { timingSafeEqual } from "hono/utils/buffer";
 import { type ExtractEvent, isMediaType, MAX_FILE_BYTES } from "../shared/extraction.ts";
 import { describeError, type Extract, extractWithClaude } from "./extract.ts";
-import { createRunner, type Run } from "./runner.ts";
+import type { OfficeResult, OfficeTask } from "./office.ts";
+import { createRunner, OFFICE_WORKER, type Run } from "./runner.ts";
 import { createV1 } from "./v1.ts";
 
 const FORM_OVERHEAD_BYTES = 64 * 1024;
@@ -15,10 +16,10 @@ interface Options {
   /** The access key. Without one the API is off, and the app is open to whoever can reach the server. */
   key?: string | null;
   extract?: Extract;
-  run?: Run;
+  run?: Run<OfficeTask, OfficeResult>;
 }
 
-export function createApp({ key = null, extract = extractWithClaude, run = createRunner() }: Options = {}) {
+export function createApp({ key = null, extract = extractWithClaude, run = createRunner(OFFICE_WORKER) }: Options = {}) {
   const app = new Hono();
 
   app.get("/health", (c) => c.json({ ok: true }));

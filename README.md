@@ -98,7 +98,7 @@ The calls are one function without HTTP, `runOffice` in `server/office.ts`. `ser
 
 ## Use it from Claude and other agents
 
-The same three calls are an MCP server that runs on your own computer: `create_document`, `compare_document` and `update_document`. It needs Node 24 or later, but no Docker, access key or AI key. The agent only passes file names along, because whole files don't fit through a model.
+An MCP server lets an agent on your own computer go from an accounting export to a finished memo. It needs Node 24 or later, but no Docker, access key or AI key.
 
 Run `pnpm install` here once. Then add it to Claude Code with the folder it may use:
 
@@ -119,14 +119,28 @@ For Claude Desktop and other apps, put this in their MCP settings, with full pat
 }
 ```
 
-Then ask, for example: "Compare the board memo with Budget vs actual.xlsx and update it."
+Then ask, for example: "Compare actuals.csv with budget.xlsx in a new workbook and write a memo about it", or "Update the board memo from Budget vs actual.xlsx."
+
+| Tool | What it does |
+| --- | --- |
+| `read_spreadsheet` | Shows the cells of any Excel or CSV file as they were saved |
+| `start_budget_vs_actual` | Makes a new workbook without accounts |
+| `import_accounts` | Fills Actuals or Budget from a file. The agent names the columns and rows |
+| `write_accounts` | Fills Actuals or Budget with amounts that aren't in a spreadsheet |
+| `compare_with_budget` | Builds the Variance sheet and answers with the report |
+| `read_report` | Reads the totals, marked variances, failed checks and warnings |
+| `set_cells` | Changes a comment, an input or an amount |
+| `create_document` | Makes a memo or slides |
+| `compare_document`, `update_document` | The same as in the API, on the file itself |
+
+The agent passes file names and a layout, not the numbers: an import copies them, and the workbook's formulas calculate the results. An amount that isn't clear, such as `1.250` as text or `500 Cr`, stops the import and nothing is written. The answer to an import has the totals that were written and the rows that were skipped, to compare with the source.
 
 - It reads and writes only in the folders you name, up to 20 MB for each file. You can name several.
-- Creating never overwrites a file. Updating changes the memo or slides in place, so an agent's app should ask you first. It refuses if the file is read-only or open in Word or PowerPoint.
-- The answers are the same as those of the API, without the file: `saved` is where it was written, or null if nothing had to change.
-- What the agent reads goes to its AI provider: the figures that differ, their labels and the warnings.
+- Creating never overwrites a file. The other tools change a file in place, so an agent's app should ask you first. They refuse if it is read-only or open in Word, Excel or PowerPoint.
+- A workbook with content that saving here would lose, such as macros, is left alone. *Limits* below lists what that is.
+- What the agent reads goes to its AI provider: the cells of a spreadsheet, the report, and the figures that differ.
 
-Code: `server/mcp.ts`, and `server/files.ts` for the files.
+Code: `server/mcp.ts` has the tools, `server/workbook.ts` and `server/office.ts` do the work without MCP or HTTP, and `server/files.ts` handles the files.
 
 ## Structure
 
@@ -186,9 +200,10 @@ Its results are tested against answers read from Google Sheets, but it can still
 
 - Files up to 20 MB, one extraction at a time. Very long tables can exceed one response; the app then reports an error instead of returning part of the table.
 - Saved files stay in one browser on one computer, and clearing its site data deletes them. Download what you need to keep.
+- The spreadsheet engine doesn't keep everything Excel can put in a workbook: macros, data connections, embedded objects, comment threads, and some pictures and drawings are lost. The app says so when you open such a file and works on a copy, but it can't tell for an old `.xls` file.
 - Undo history doesn't survive a reload. For documents and slides it also ends when you go to another page.
 - A Word or PowerPoint file opened from disk doesn't know its workbook, so you choose which one to compare it with.
-- The downloaded workbook has the values, without the documents, source links or yellow marks. Macros in an opened file are not kept.
+- The downloaded workbook has the values, without the documents, source links or yellow marks.
 - Moving or sorting cells breaks their source links, because links belong to a cell address.
 - There is one access key and no accounts: everyone who has it can use everything, and every extraction spends API credit.
 

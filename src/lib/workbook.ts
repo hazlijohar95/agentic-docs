@@ -55,6 +55,23 @@ export function write(sheet: Worksheet, row: number, col: number, content: strin
   else sheet.setCell(address(row, col), content);
 }
 
+/** Writes content that came from a person or a file. Text is stored as it is, so "=A1" stays text. */
+export function enter(sheet: Worksheet, row: number, col: number, content: string | number, style: XlsxCellStyleInput): void {
+  sheet.setCellStyleAt(row, col, style);
+  sheet.setCell(address(row, col), content);
+}
+
+/** Empties every cell and removes its format. Formulas elsewhere keep pointing here, which they wouldn't if the sheet was replaced. */
+export function clear(sheet: Worksheet): void {
+  const [rows, cols] = extent(sheet);
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      sheet.setCell(address(row, col), null);
+      sheet.setCellStyleAt(row, col, {});
+    }
+  }
+}
+
 /** Replaces what a cell holds and keeps its format. Text is stored as typed, so "=A1" from a person stays text. */
 export const setContent = (sheet: string, row: number, col: number, content: string | number): Edit => (workbook) =>
   workbook.getSheetByName(sheet).setCell(address(row, col), content);
