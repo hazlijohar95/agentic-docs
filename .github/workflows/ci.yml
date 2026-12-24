@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@10.32.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+
+  # Follows the README, so that hosting it yourself keeps working.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: echo "AGENTIC_DOCS_API_KEY=$(openssl rand -hex 32)" >> .env
+      - run: docker compose up -d --build --wait
+      # The answer about a workbook without a job shows that the engine runs in the image.
+      - run: |
+          . ./.env
+          curl -sS http://127.0.0.1:5180/v1/create -H "Authorization: Bearer $AGENTIC_DOCS_API_KEY" \
+            -F workbook=@tests/fixtures/whole-column.xlsx -F format=docx | tee answer.json
+          jq -e '.code == "unknown_job"' answer.json
+      - if: failure()
+        run: docker compose logs

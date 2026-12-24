@@ -10,7 +10,7 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 pnpm dev         # http://127.0.0.1:5180
 ```
 
-`ANTHROPIC_API_KEY` can also go in `.env`. For a production build, run `pnpm build`, then `pnpm start`. `pnpm test` runs the tests.
+`ANTHROPIC_API_KEY` can also go in `.env`. For a production build, run `pnpm build`, then `pnpm start`. `pnpm test` runs the tests. GitHub runs the build, the tests and the Docker setup for every pull request.
 
 ## Host it yourself
 
