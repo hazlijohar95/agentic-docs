@@ -1,7 +1,8 @@
 import { budgetVsActual } from "./budget-vs-actual.ts";
 import type { Job } from "./job.ts";
+import { yearOnYear } from "./year-on-year.ts";
 
-export const jobs: Job[] = [budgetVsActual];
+export const jobs: Job[] = [budgetVsActual, yearOnYear];
 
 /** Shown on the home page so people can see the direction. They have no code yet. */
 export const plannedJobs = [

@@ -65,10 +65,10 @@ test.each([["auto", "modern"], ["legacy", "legacy"]] as const)("a client that co
   expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint, annotations?.destructiveHint])).toEqual([
     ["list_files", true, undefined],
     ["read_spreadsheet", true, undefined],
-    ["start_budget_vs_actual", false, false],
+    ["start_comparison", false, false],
     ["import_accounts", false, true],
     ["write_accounts", false, true],
-    ["compare_with_budget", false, true],
+    ["compare_accounts", false, true],
     ["read_report", true, undefined],
     ["set_cells", false, true],
     ["create_document", false, false],

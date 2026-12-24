@@ -35,11 +35,11 @@ test("starts with the sample sheets and nothing compared", () => {
 test("compares with formulas, signed so that positive is better", () => {
   const report = inspect(run(command("compare")), job.report)!;
   const line = (label: string) => report.lines.find((item) => item.label === label);
-  expect(line("Subscriptions")).toMatchObject({ actual: 1_261_700, budget: 1_237_000, variance: 24_700, flagged: false });
+  expect(line("Subscriptions")).toMatchObject({ actual: 1_261_700, base: 1_237_000, variance: 24_700, flagged: false });
   expect(line("Services")).toMatchObject({ variance: -44_300, flagged: true });
   expect(line("Marketing")).toMatchObject({ variance: -33_000, flagged: true });
   expect(line("Travel")).toMatchObject({ variance: 12_700, flagged: true });
-  expect(line("Recruitment")).toMatchObject({ budget: 0, variance: -23_800, flagged: true });
+  expect(line("Recruitment")).toMatchObject({ base: 0, variance: -23_800, flagged: true });
   expect(report.totals.map(({ label, variance }) => [label, variance])).toEqual([
     ["Total revenue", -19_600],
     ["Total costs", -64_800],
