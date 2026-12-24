@@ -1,5 +1,5 @@
 import type { XlsxCellStyleInput } from "@extend-ai/react-xlsx";
-import { address, extent, readNumber, readText, readValue, sheetNamed, type Workbook, type Worksheet, write } from "../lib/workbook.ts";
+import { address, clear, type Edit, enter, extent, readNumber, readText, readValue, sheetNamed, type Workbook, type Worksheet, write } from "../lib/workbook.ts";
 import { slug } from "../office/figures.ts";
 import type { Check, Command, Comparison, Job, Problem } from "./job.ts";
 import { publishBudgetVsActual } from "./budget-vs-actual-publication.ts";
@@ -11,7 +11,8 @@ const VARIANCE = "Variance";
 const NOT_COMPARED = "Compare the actuals with the budget first.";
 
 const MONTHS = ["Jan 2026", "Feb 2026", "Mar 2026"];
-type Line = [code: string, account: string, type: "Revenue" | "Cost", ...amounts: [number, number, number]];
+/** An account with an amount for each period. An empty amount counts as zero. */
+export type Line = [code: string, account: string, type: "Revenue" | "Cost", ...amounts: (number | null)[]];
 
 const SAMPLE_ACTUALS: Line[] = [
   ["4000", "Subscriptions", "Revenue", 412_000, 418_500, 431_200],
@@ -55,7 +56,23 @@ const inputRow = { company: 2, period: 3, currency: 4, amount: 5, percent: 6 };
 const AMOUNT_CELL = `${INPUTS}!$B$${inputRow.amount + 1}`;
 const PERCENT_CELL = `${INPUTS}!$B$${inputRow.percent + 1}`;
 
+export interface Inputs {
+  company: string;
+  period: string;
+  currency: string;
+  /** A variance is marked when it reaches this amount and this share of the budget, such as 0.05. */
+  amount: number;
+  share: number;
+}
+
 function create(workbook: Workbook): void {
+  start({ company: "Sample company (fictional)", period: "January to March 2026", currency: "USD", amount: 10_000, share: 0.05 })(workbook);
+  writeLedger(workbook.getSheetByName(ACTUALS), MONTHS, SAMPLE_ACTUALS);
+  writeLedger(workbook.getSheetByName(BUDGET), MONTHS, SAMPLE_BUDGET);
+}
+
+/** Sets up the workbook without any accounts. */
+export const start = ({ company, period, currency, amount, share }: Inputs): Edit => (workbook) => {
   for (const name of [INPUTS, ACTUALS, BUDGET]) workbook.addSheet(name);
   for (const name of workbook.sheetNames) {
     if (![INPUTS, ACTUALS, BUDGET].includes(name)) workbook.removeSheet(workbook.sheetNames.indexOf(name));
@@ -64,29 +81,34 @@ function create(workbook: Workbook): void {
   const inputs = workbook.getSheetByName(INPUTS);
   write(inputs, 0, 0, "Inputs", bold({ font: { size: 14 } }));
   const rows: [string, string | number, XlsxCellStyleInput][] = [
-    ["Company", "Sample company (fictional)", INPUT],
-    ["Period", "January to March 2026", INPUT],
-    ["Currency", "USD", INPUT],
-    ["Mark a variance of at least", 10_000, { ...INPUT, ...MONEY }],
-    ["and at least this share of budget", 0.05, { ...INPUT, ...PERCENT }],
+    ["Company", company, { ...INPUT, ...TEXT }],
+    ["Period", period, { ...INPUT, ...TEXT }],
+    ["Currency", currency, { ...INPUT, ...TEXT }],
+    ["Mark a variance of at least", amount, { ...INPUT, ...MONEY }],
+    ["and at least this share of budget", share, { ...INPUT, ...PERCENT }],
   ];
   rows.forEach(([label, value, style], index) => {
     write(inputs, FIRST_INPUT_ROW + index, 0, label, TEXT);
-    write(inputs, FIRST_INPUT_ROW + index, 1, value, style);
+    enter(inputs, FIRST_INPUT_ROW + index, 1, value, style);
   });
   setWidths(inputs, [34, 30]);
+  for (const name of [ACTUALS, BUDGET]) writeLedger(workbook.getSheetByName(name), [], []);
+};
 
-  writeLedger(workbook.getSheetByName(ACTUALS), SAMPLE_ACTUALS);
-  writeLedger(workbook.getSheetByName(BUDGET), SAMPLE_BUDGET);
-}
+/** Replaces everything on a source sheet. A comparison that was already made is made again, because its formulas end at the last account. */
+export const fillLedger = (name: typeof ACTUALS | typeof BUDGET, periods: string[], lines: Line[]): Edit => (workbook) => {
+  writeLedger(workbook.getSheetByName(name), periods, lines);
+  if (isCompared(workbook)) compare(workbook);
+};
 
-function writeLedger(sheet: Worksheet, lines: Line[]): void {
-  ["Code", "Account", "Type", ...MONTHS].forEach((heading, col) => write(sheet, 0, col, heading, col < 3 ? HEADING : AMOUNT_HEADING));
+function writeLedger(sheet: Worksheet, periods: string[], lines: Line[]): void {
+  clear(sheet);
+  ["Code", "Account", "Type", ...periods].forEach((heading, col) => enter(sheet, 0, col, heading, col < 3 ? HEADING : { ...AMOUNT_HEADING, ...TEXT }));
   lines.forEach((line, index) => {
-    line.forEach((content, col) => write(sheet, index + 1, col, content, col < 3 ? TEXT : MONEY));
+    line.forEach((content, col) => content !== null && enter(sheet, index + 1, col, content, col < 3 ? TEXT : MONEY));
   });
   sheet.setFreezePanes(1, 0);
-  setWidths(sheet, [9, 24, 11, 12, 12, 12]);
+  setWidths(sheet, [9, 24, 11, ...periods.map(() => 12)]);
 }
 
 const setWidths = (sheet: Worksheet, widths: number[]) => widths.forEach((width, col) => sheet.setColumnWidth(col, width));
@@ -122,6 +144,11 @@ function periodsEnd(sheet: Worksheet | null): number {
   let col = 3;
   while (sheet && col < cols && !/^(total|$)/i.test(readText(sheet, 0, col).trim())) col += 1;
   return col;
+}
+
+function readPeriods(workbook: Workbook, sheetName: string): string[] {
+  const sheet = sheetNamed(workbook, sheetName);
+  return sheet ? Array.from({ length: periodsEnd(sheet) - 3 }, (_, index) => readText(sheet, 0, index + 3).trim()) : [];
 }
 
 /** Adds up an account over all periods. SUMIFS would be shorter, but it treats the codes 0100 and 100 as the same. */
@@ -298,7 +325,9 @@ const commands: Command[] = [
     suggest: (workbook) => !isCompared(workbook),
     blocked: (workbook) => {
       const missing = missingSheet(workbook);
-      return missing ? `The ${missing} sheet is missing.` : null;
+      if (missing) return `The ${missing} sheet is missing.`;
+      const empty = [ACTUALS, BUDGET].find((name) => !readAccounts(workbook, name).length);
+      return empty ? `The ${empty} sheet has no accounts yet.` : null;
     },
     edit: compare,
   },
@@ -326,6 +355,8 @@ function checks(workbook: Workbook): Check[] {
     const repeat = accounts.find(({ code }, index) => accounts.findIndex((other) => other.code === code) !== index);
     return repeat ? [{ ...repeat, sheet }] : [];
   });
+  const periods = [ACTUALS, BUDGET].map((name) => readPeriods(workbook, name));
+  const samePeriods = periods[0]!.join("\n").toLowerCase() === periods[1]!.join("\n").toLowerCase();
   const results: Check[] = [
     {
       title: "Every actual account has a budget",
@@ -338,6 +369,13 @@ function checks(workbook: Workbook): Check[] {
       passed: !repeats.length,
       detail: repeats[0] ? `${repeats[0].code} is repeated on ${repeats[0].sheet}.` : "All codes are unique.",
       cell: repeats[0] && { sheet: repeats[0].sheet, row: repeats[0].row, col: 0 },
+    },
+    {
+      // Every period is added up, so a budget for the year would be compared with the actuals of a quarter.
+      title: "Both sheets have the same periods",
+      passed: samePeriods,
+      detail: samePeriods ? "The headings are the same." : `Actuals has ${periods[0]!.join(", ") || "no periods"}. Budget has ${periods[1]!.join(", ") || "no periods"}.`,
+      cell: samePeriods ? undefined : { sheet: BUDGET, row: 0, col: 3 },
     },
   ];
 
@@ -421,6 +459,7 @@ export const budgetVsActual: Job = {
         ...line,
         flagged: !!status,
         cell: { sheet: VARIANCE, row, col: COL.variance },
+        commentCell: { sheet: VARIANCE, row, col: COL.comment },
       })),
     };
   },

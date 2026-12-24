@@ -63,6 +63,8 @@ interface Props {
   firstSheet: string | null;
   /** Formulas that calculate differently here than in the program that saved the file. */
   differences: Difference[];
+  /** Kinds of content in the opened file that this app can't keep. */
+  lost: string[];
   initialPanel: Panel;
   initialDocuments: SourceDocument[];
   initialSourcedCells: SourcedCells;
@@ -85,6 +87,7 @@ export function Workspace({
   job,
   firstSheet,
   differences,
+  lost,
   initialPanel,
   initialDocuments,
   initialSourcedCells,
@@ -98,6 +101,7 @@ export function Workspace({
   const [view, setView] = useState<View>("sheet");
   const [panel, setPanel] = useState<Panel | null>(initialPanel);
   const [warned, setWarned] = useState(false);
+  const [lossSeen, setLossSeen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [proposal, setProposal] = useState<(Proposal & { revision: number }) | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,12 +121,12 @@ export function Workspace({
   const [revision, setRevision] = useState(0);
   useEffect(() => subscribeToRevision(() => setRevision((current) => current + 1)), [subscribeToRevision]);
 
-  const touched = controller.canUndo || controller.canRedo || warned || documents !== initialDocuments || sourcedCells !== initialSourcedCells;
+  const touched = controller.canUndo || controller.canRedo || warned || lossSeen || documents !== initialDocuments || sourcedCells !== initialSourcedCells;
   const { state: saveState, save, keep } = useSaving({
     id,
     savedAt,
     touched,
-    version: useMemo(() => ({}), [revision, documents, sourcedCells, warned]),
+    version: useMemo(() => ({}), [revision, documents, sourcedCells, warned, lossSeen]),
     contents: async (id) => {
       const bytes = await controller.getXlsxBytes();
       if (!bytes) throw new Error("The workbook is still loading.");
@@ -135,6 +139,7 @@ export function Workspace({
         documents: documents.map(({ id, name, blob }) => ({ id, name, blob })),
         sourcedCells: [...sourcedCells],
         differences: warned ? [] : differences,
+        lost: lossSeen ? [] : lost,
       };
     },
     onSplit,
@@ -442,6 +447,16 @@ export function Workspace({
           This workbook could not be saved in the browser. Download it to keep your changes.
           <button type="button" className="button" onClick={() => void save()}>
             Try again
+          </button>
+        </div>
+      )}
+      {lost.length > 0 && !lossSeen && (
+        <div className="notice notice-check" role="alert">
+          <span>
+            <strong>This app can't keep everything in this workbook.</strong> A downloaded copy won't have all of its {new Intl.ListFormat("en").format(lost)}. Your original file isn't changed, so keep it.
+          </span>
+          <button type="button" className="button" onClick={() => setLossSeen(true)}>
+            Dismiss
           </button>
         </div>
       )}

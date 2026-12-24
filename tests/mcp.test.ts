@@ -54,12 +54,19 @@ beforeEach(() => {
   for (const name of readdirSync(folder)) if (!name.endsWith(".xlsx")) rmSync(at(name));
 });
 
-test.each([["auto", "modern"], ["legacy", "legacy"]] as const)("a client that connects as %s gets the three tools", async (mode, era) => {
+test.each([["auto", "modern"], ["legacy", "legacy"]] as const)("a client that connects as %s gets the tools", async (mode, era) => {
   const other = await connect(mode);
   expect(other.getProtocolEra()).toBe(era);
-  expect(other.getInstructions()).toContain("linked to an Excel workbook");
+  expect(other.getInstructions()).toContain(folder);
   const { tools } = await other.listTools();
   expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint, annotations?.destructiveHint])).toEqual([
+    ["read_spreadsheet", true, undefined],
+    ["start_budget_vs_actual", false, false],
+    ["import_accounts", false, true],
+    ["write_accounts", false, true],
+    ["compare_with_budget", false, true],
+    ["read_report", true, undefined],
+    ["set_cells", false, true],
     ["create_document", false, false],
     ["compare_document", true, undefined],
     ["update_document", false, true],

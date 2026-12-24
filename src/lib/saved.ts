@@ -19,6 +19,8 @@ export interface SavedWorkbook extends Saved {
   sourcedCells: [string, SourcedCell][];
   /** The warning about formulas that calculate differently, until it is dismissed. */
   differences: Difference[];
+  /** The warning about content that was lost, until it is dismissed. Workbooks saved before it existed don't have it. */
+  lost?: string[];
 }
 
 /** A Word document or slides kept in this browser. */

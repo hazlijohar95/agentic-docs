@@ -182,7 +182,7 @@ test("text from a workbook can't break a file", () => {
     period: "Q1",
     currency: "USD",
     totals: [{ label: "Operating profit", actual: 1, budget: 0, variance: 1 }],
-    lines: Array.from({ length: 30 }, (_, row) => ({ label: `${awkward} ${row}`, actual: row, budget: 0, variance: row - 15, flagged: true, comment: awkward, cell: { sheet: "x", row, col: 0 } })),
+    lines: Array.from({ length: 30 }, (_, row) => ({ label: `${awkward} ${row}`, actual: row, budget: 0, variance: row - 15, flagged: true, comment: awkward, cell: { sheet: "x", row, col: 0 }, commentCell: { sheet: "x", row, col: 1 } })),
   };
   const { figures, document, slides } = budgetVsActual.publish(report);
   const written = new Map(readDocument(createDocument(blank("docx"), awkward, document.blocks, figures)));

@@ -5,6 +5,7 @@ import { jobs } from "./jobs/index.ts";
 import type { Job, Publication } from "./jobs/job.ts";
 import { readDocument, type SourceDocument } from "./lib/document.ts";
 import { addressOf, createOutput, type FileKind, fetchBlank, KINDS, kindOf, type OutputKind, parseAddress } from "./lib/kinds.ts";
+import { findLoss } from "./lib/loss.ts";
 import { loadOutput, loadWorkbook } from "./lib/saved.ts";
 import type { SourcedCells } from "./lib/sheet.ts";
 import { applyEdit, type Difference, findDifferences } from "./lib/workbook.ts";
@@ -21,6 +22,8 @@ interface Project {
   job: Job | null;
   firstSheet: string | null;
   differences: Difference[];
+  /** Kinds of content in the opened file that this app can't keep. */
+  lost: string[];
   panel: Panel;
   documents: SourceDocument[];
   sourcedCells: SourcedCells;
@@ -37,7 +40,7 @@ interface Output {
   source: string | null;
 }
 
-const NEW = { savedAt: null, firstSheet: null, differences: [], documents: [], sourcedCells: new Map() };
+const NEW = { savedAt: null, firstSheet: null, differences: [], lost: [], documents: [], sourcedCells: new Map() };
 
 /** Holds the open files and switches between them and the home page. Files are saved in this browser, nowhere else. */
 export function App() {
@@ -116,11 +119,11 @@ export function App() {
 
   const openSavedWorkbook = (id: string) =>
     open(async () => {
-      const { file, sheet, documents, sourcedCells, ...saved } = await loadWorkbook(id);
+      const { file, sheet, documents, sourcedCells, lost = [], ...saved } = await loadWorkbook(id);
       const bytes = await file.arrayBuffer();
       const { job } = await inspectFile(bytes);
       const panel = documents.length ? "documents" : "assistant";
-      return { ...saved, file: bytes, job, firstSheet: sheet, panel, documents: await Promise.all(documents.map(readDocument)), sourcedCells: new Map(sourcedCells) };
+      return { ...saved, lost, file: bytes, job, firstSheet: sheet, panel, documents: await Promise.all(documents.map(readDocument)), sourcedCells: new Map(sourcedCells) };
     });
 
   const split = (kind: FileKind, before: string, id: string) => {
@@ -213,6 +216,7 @@ export function App() {
             job={project.job}
             firstSheet={project.firstSheet}
             differences={project.differences}
+            lost={project.lost}
             initialPanel={project.panel}
             initialDocuments={project.documents}
             initialSourcedCells={project.sourcedCells}
@@ -264,16 +268,18 @@ export function App() {
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => new Uint8Array(bytes).buffer;
 
 /** Learns what the app has to know about a file. For one the engine can't read, the spreadsheet shows its own error. */
-async function inspectFile(file: ArrayBuffer): Promise<Pick<Project, "job" | "differences">> {
+async function inspectFile(file: ArrayBuffer): Promise<Pick<Project, "job" | "differences" | "lost">> {
   const engine = await initWasm();
+  const bytes = new Uint8Array(file);
   try {
-    const workbook = engine.Workbook.fromBytes(new Uint8Array(file));
+    const workbook = engine.Workbook.fromBytes(bytes);
     try {
-      return { job: jobs.find((job) => job.recognizes(workbook)) ?? null, differences: findDifferences(workbook) };
+      const lost = findLoss(bytes, () => workbook.saveXlsxBytes());
+      return { job: jobs.find((job) => job.recognizes(workbook)) ?? null, differences: findDifferences(workbook), lost };
     } finally {
       workbook.free();
     }
   } catch {
-    return { job: null, differences: [] };
+    return { job: null, differences: [], lost: [] };
   }
 }

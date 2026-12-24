@@ -26,6 +26,8 @@ export async function openFolders(names: string[]) {
   };
 
   return {
+    folders,
+
     async read(path: string): Promise<OpenedFile> {
       const real = await locate(path, false);
       const { size, mtimeMs } = await stat(real);
@@ -44,9 +46,9 @@ export async function openFolders(names: string[]) {
     async replace({ path, modified }: OpenedFile, bytes: Uint8Array): Promise<void> {
       await access(path, constants.W_OK);
       const [folder, name] = [dirname(path), basename(path)];
-      // Word and PowerPoint keep such a file next to one that is open. Word drops the first letters of a longer name.
+      // Office keeps such a file next to one that is open. Word drops the first letters of a longer name.
       for (const lock of [`~$${name}`, `~$${name.slice(1)}`, `~$${name.slice(2)}`]) {
-        if (await exists(join(folder, lock))) throw new Error(`${name} is open in Word or PowerPoint, which would overwrite the update. Close it there and try again.`);
+        if (await exists(join(folder, lock))) throw new Error(`${name} is open in Word, Excel or PowerPoint, which would overwrite the change. Close it there and try again.`);
       }
       const { mode, mtimeMs } = await stat(path);
       if (mtimeMs !== modified) throw new Error(`${name} was changed while it was being updated, so it was left alone. Try again.`);
