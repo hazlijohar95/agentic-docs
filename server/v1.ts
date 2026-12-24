@@ -1,12 +1,12 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { timingSafeEqual } from "hono/utils/buffer";
-import type { LinkedChange, OutputFormat } from "../src/office/refresh.ts";
+import type { OutputFormat } from "../src/office/refresh.ts";
+import { comparedJson, MOST_FILE_BYTES, updatedJson } from "./answer.ts";
 import { OfficeError } from "./office-error.ts";
 import type { OfficeResult, OfficeTask } from "./office.ts";
 import type { Run } from "./runner.ts";
 
-const MOST_FILE_BYTES = 20 * 1024 * 1024;
 const FORM_OVERHEAD_BYTES = 64 * 1024;
 
 const TYPES: Record<OutputFormat, string> = {
@@ -50,14 +50,12 @@ export function createV1(key: string | null, run: Run) {
   });
 
   v1.post("/compare", async (c) => {
-    const { linked, changes, warnings } = await run(await readPair(c, "compare"));
-    return c.json({ linked, differences: changes.map(changeJson), warnings });
+    return c.json(comparedJson(await run(await readPair(c, "compare"))));
   });
 
   v1.post("/update", async (c) => {
-    const { file, linked, changes, warnings } = await run(await readPair(c, "update"));
-    const [updated, kept] = [changes.filter(({ status }) => status === "outdated"), changes.filter(({ status }) => status !== "outdated")];
-    return c.json({ file: fileJson(file), linked, updated: updated.map(changeJson), kept: kept.map(changeJson), warnings });
+    const result = await run(await readPair(c, "update"));
+    return c.json({ file: fileJson(result.file), ...updatedJson(result) });
   });
 
   v1.all("*", () => {
@@ -103,6 +101,3 @@ function fileJson(file: OfficeResult["file"]) {
   if (!file) throw new Error("There is no file to return.");
   return { name: file.name, type: TYPES[file.format], data: Buffer.from(file.bytes).toString("base64") };
 }
-
-/** What Word shows for a figure that was typed over can't be told apart from the text around it, so it has no old value. */
-const changeJson = ({ status, key, label, before, after }: LinkedChange) => ({ status, key, label, old: before === "" ? null : before, new: after });

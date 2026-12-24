@@ -96,6 +96,38 @@ Limits: 20 MB for each file, 100 MB and 5,000 parts once unpacked, 30 seconds fo
 
 The calls are one function without HTTP, `runOffice` in `server/office.ts`. `server/runner.ts` runs it in a thread of its own for each request, so that a hostile file can't stop the server.
 
+## Use it from Claude and other agents
+
+The same three calls are an MCP server that runs on your own computer: `create_document`, `compare_document` and `update_document`. It needs Node 24 or later, but no Docker, access key or AI key. The agent only passes file names along, because whole files don't fit through a model.
+
+Run `pnpm install` here once. Then add it to Claude Code with the folder it may use:
+
+```bash
+claude mcp add agentic-docs -- node "$PWD/server/mcp.ts" ~/Documents/Finance
+```
+
+For Claude Desktop and other apps, put this in their MCP settings, with full paths:
+
+```json
+{
+  "mcpServers": {
+    "agentic-docs": {
+      "command": "node",
+      "args": ["/path/to/agentic-docs/server/mcp.ts", "/path/to/Finance"]
+    }
+  }
+}
+```
+
+Then ask, for example: "Compare the board memo with Budget vs actual.xlsx and update it."
+
+- It reads and writes only in the folders you name, up to 20 MB for each file. You can name several.
+- Creating never overwrites a file. Updating changes the memo or slides in place, so an agent's app should ask you first. It refuses if the file is read-only or open in Word or PowerPoint.
+- The answers are the same as those of the API, without the file: `saved` is where it was written, or null if nothing had to change.
+- What the agent reads goes to its AI provider: the figures that differ, their labels and the warnings.
+
+Code: `server/mcp.ts`, and `server/files.ts` for the files.
+
 ## Structure
 
 The workbook is the only place figures are kept. Everything else reads it or proposes a change to it.
