@@ -103,7 +103,7 @@ test("links the Word editor drops when formatting changes are put back", async (
   const formatted = { ...opened, nodes: opened.nodes.map((node) => ({ ...node, sourceXml: undefined })) };
   const save = async (model: typeof opened) => new Uint8Array(await serializeDocx(model, source));
   const lost = await save(formatted);
-  expect(readDocument(lost)).toEqual([]);
+  expect(readDocument(lost).filter(([, content]) => content !== "")).toEqual([]);
 
   const kept = keepLinks(lost, memo, memo);
   expect(readDocument(kept)).toEqual(readDocument(memo));
@@ -123,6 +123,13 @@ test("links the Word editor drops when formatting changes are put back", async (
   const without = keepLinks(await save({ ...formatted, nodes: formatted.nodes.filter((_, at) => at !== index) }), kept, memo);
   expect(readDocument(without).map(([key]) => key)).not.toContain("fig_operating_profit_actual");
   expect(compareFigures(readDocument(without), publication.figures)).toEqual([]);
+  // A link that Word had deleted is not on purpose, so editing here doesn't make it go unnoticed.
+  const parts = unpack(memo);
+  const lostInWord = pack({ ...parts, "word/document.xml": strToU8(strFromU8(parts["word/document.xml"]!).replace(/<w:bookmark(Start|End) w:id="7"[^>]*>/g, "")) });
+  const [lostKey] = readDocument(lostInWord).filter(([, content]) => content === "").map(([key]) => key);
+  expect(lostKey).toBeDefined();
+  expect(readDocument(keepLinks(await save(formatted), lostInWord, lostInWord))).toContainEqual([lostKey, ""]);
+  expect(readDocument(unlinkInDocument(lostInWord, lostKey!)).map(([key]) => key)).not.toContain(lostKey);
   expect(readDocument(keepLinks(lost, without, memo))).toEqual(readDocument(memo));
 });
 

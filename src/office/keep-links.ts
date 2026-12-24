@@ -1,4 +1,4 @@
-import { bookmarks, documentPart, NS, runText, tables, W } from "./document.ts";
+import { bookmarks, documentPart, linkedKeys, NS, readExpected, runText, tables, W, without, writeExpected } from "./document.ts";
 import { all, childOf, childrenOf, type Element, insertXml, pack, readXml, removeNode, unpack, writeXml } from "./package.ts";
 
 /** Text of a document in one string, with where each paragraph starts. */
@@ -27,13 +27,18 @@ export function keepLinks(bytes: Uint8Array, last: Uint8Array, opened: Uint8Arra
   const parts = unpack(bytes);
   const name = documentPart(parts);
   const after = flatten(readXml(parts, name));
-  const [recent, older] = [last, opened].map((file) => {
-    const parts = unpack(file);
-    return flatten(readXml(parts, documentPart(parts)));
-  }) as [Flat, Flat];
-  const restored = [keepText(after, recent, true), keepTables(after, recent, true), keepText(after, older, false), keepTables(after, older, false)];
-  if (!restored.some(Boolean)) return bytes;
+  const before = unpack(last);
+  const older = unpack(opened);
+  const recent = flatten(readXml(before, documentPart(before)));
+  const first = flatten(readXml(older, documentPart(older)));
+  // A figure deleted here is gone on purpose. One that Word had lost before stays on the list, so it is still reported.
+  const lost = without(readExpected(before), linkedKeys(recent.root));
+  const restored = [keepText(after, recent, true), keepTables(after, recent, true), keepText(after, first, false), keepTables(after, first, false)];
+  const expected = [...linkedKeys(after.root), ...lost];
+  const listed = readExpected(before).length > 0 && [...readExpected(parts)].sort().join() !== [...expected].sort().join();
+  if (!restored.some(Boolean) && !listed) return bytes;
   writeXml(parts, name, after.root);
+  if (listed) writeExpected(parts, expected);
   return pack(parts);
 }
 

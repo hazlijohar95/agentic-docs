@@ -123,6 +123,8 @@ test("updates both kinds of files and says what it wrote", async () => {
 
 test.each([
   ["typed over", `$1$2${run("999")}`, /999/],
+  // This is what Word itself does: the link is gone.
+  ["typed over in Word", run("999"), /999/],
   ["partly typed over", `${run("999")}$1${run(",100")}$2`, /999.*,100/s],
   ["changed with tracked changes", `$1${run("107,")}<w:ins w:id="90" w:author="A">${run("999")}</w:ins><w:del w:id="91" w:author="A"><w:r><w:delText>100</w:delText></w:r></w:del>$2`, /107,.*999.*100/s],
   ["split over two paragraphs", `$1${run("107")}</w:p><w:p>${run(",100")}$2`, /107<.*,100/s],
@@ -134,7 +136,8 @@ test.each([
   expect(answer.kept!.map(({ key, status }) => [key, status])).toEqual([[PROFIT, "edited"]]);
   expect(answer.updated!.length).toBeGreaterThan(3);
   const xml = strFromU8(unpack(bytesOf(answer))["word/document.xml"]!);
-  const paragraph = xml.slice(xml.indexOf(PROFIT) - 200, xml.indexOf("That is", xml.indexOf(PROFIT)));
+  const from = xml.indexOf("Operating profit: ");
+  const paragraph = xml.slice(from, xml.indexOf("That is", from));
   expect(paragraph).toMatch(still);
   expect(paragraph).not.toContain("195,100");
 });

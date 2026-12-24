@@ -150,6 +150,7 @@ export function Workspace({
       suggestions: job.commands.filter((command) => !blocked.get(command) && command.suggest(workbook)).slice(0, MOST_SUGGESTIONS),
       checks: job.checks(workbook),
       report: job.report(workbook),
+      problem: job.problem(workbook),
       inputs: job.inputs.map((field) => {
         const sheet = sheetNamed(workbook, field.sheet);
         return { field, value: sheet && readValue(sheet, field.row, field.col) };
@@ -232,9 +233,8 @@ export function Workspace({
 
   const publish = (kind: OutputKind) =>
     attempt(async () => {
-      if (!workbook || !job || !state?.report) return;
-      const problem = job.problem(workbook);
-      if (problem) throw new Error(problem.message);
+      if (!job || !state?.report) return;
+      if (state.problem) throw new Error(state.problem.message);
       // The new file finds its figures again through the saved workbook.
       const id = await keep();
       if (!id) throw new Error("The workbook could not be saved, so nothing can be linked to it.");
@@ -518,7 +518,7 @@ export function Workspace({
           {/* The other views lie over the sheet, which stays mounted so that it keeps its scroll position. */}
           {state && view !== "sheet" && (
             <div className="view">
-              {view === "report" && <ReportView report={state.report} onSelect={showCell} onPublish={(kind) => void publish(kind)} />}
+              {view === "report" && <ReportView report={state.report} problem={state.problem} onSelect={showCell} onPublish={(kind) => void publish(kind)} />}
               {view === "inputs" && (
                 <InputsView
                   fields={state.inputs}

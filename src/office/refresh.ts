@@ -7,7 +7,7 @@ export type OutputFormat = "docx" | "pptx";
 export interface LinkedChange extends FigureChange {
   /**
    * outdated: an update writes the workbook's figure.
-   * edited: someone changed it by hand, so an update leaves it alone.
+   * edited: someone typed over it, deleted it or changed it in a way that can't be updated safely, so an update leaves it alone.
    * missing: the workbook no longer has it, so an update leaves it alone.
    */
   status: "outdated" | "edited" | "missing";

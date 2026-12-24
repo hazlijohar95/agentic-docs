@@ -1,15 +1,26 @@
-import type { CellRef, Report } from "../jobs/job.ts";
+import type { CellRef, Problem, Report } from "../jobs/job.ts";
 import type { OutputKind } from "../lib/kinds.ts";
 import { distance, money, signed } from "../lib/format.ts";
 
 interface Props {
   report: Report | null;
+  problem: Problem | null;
   onSelect: (cell: CellRef) => void;
   onPublish: (kind: OutputKind) => void;
 }
 
-export function ReportView({ report, onSelect, onPublish }: Props) {
+export function ReportView({ report, problem, onSelect, onPublish }: Props) {
   if (!report) return <p className="view-empty">The report appears once the actuals are compared with the budget. Start with the suggestion on the right.</p>;
+  if (problem) {
+    return (
+      <p className="view-empty">
+        The report can't be shown yet. {problem.message}{" "}
+        <button type="button" className="button" onClick={() => onSelect(problem.cell)}>
+          Show the cell
+        </button>
+      </p>
+    );
+  }
 
   const lines = [...report.lines].sort((a, b) => a.variance - b.variance);
   const flagged = lines.filter((line) => line.flagged);
