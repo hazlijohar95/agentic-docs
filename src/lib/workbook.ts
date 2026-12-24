@@ -1,0 +1,148 @@
+import type { XlsxCellStyleInput } from "@extend-ai/react-xlsx";
+import { initWasm } from "@extend-ai/react-xlsx/vanilla";
+
+export type Engine = Awaited<ReturnType<typeof initWasm>>;
+export type Workbook = InstanceType<Engine["Workbook"]>;
+export type Worksheet = ReturnType<Workbook["getSheet"]>;
+export type CellContent = string | number | null;
+
+/**
+ * A change to a workbook as a plain function. It runs on a copy to preview the result, on the open workbook to apply
+ * it, and in Node without a browser.
+ */
+export type Edit = (workbook: Workbook) => void;
+
+export interface CellChange {
+  sheet: string;
+  row: number;
+  col: number;
+  before: CellContent;
+  after: CellContent;
+  /** The new value as the sheet will show it. */
+  shown: string;
+}
+
+const letters = (col: number): string => (col < 26 ? "" : letters(Math.floor(col / 26) - 1)) + String.fromCharCode(65 + (col % 26));
+export const address = (row: number, col: number) => `${letters(col)}${row + 1}`;
+
+export function sheetNamed(workbook: Workbook, name: string): Worksheet | null {
+  return workbook.sheetNames.includes(name) ? workbook.getSheetByName(name) : null;
+}
+
+/** Reads what a cell shows: the result of a formula, not its text. */
+export function readValue(sheet: Worksheet, row: number, col: number): CellContent {
+  const cell = sheet.getCalculatedValueAt(row, col);
+  try {
+    if (cell.is_empty) return null;
+    const content = cell.asNumber() ?? cell.asText() ?? cell.toString();
+    return content === "" ? null : content;
+  } finally {
+    cell.free();
+  }
+}
+
+export const readNumber = (sheet: Worksheet, row: number, col: number): number => {
+  const value = readValue(sheet, row, col);
+  return typeof value === "number" ? value : 0;
+};
+
+export const readText = (sheet: Worksheet, row: number, col: number): string => String(readValue(sheet, row, col) ?? "");
+
+/** Writes a value, or a formula when the text starts with "=". Only for content our own code wrote. */
+export function write(sheet: Worksheet, row: number, col: number, content: string | number, style?: XlsxCellStyleInput): void {
+  if (style) sheet.setCellStyleAt(row, col, style);
+  if (typeof content === "string" && content.startsWith("=")) sheet.setFormula(address(row, col), content);
+  else sheet.setCell(address(row, col), content);
+}
+
+/** Replaces what a cell holds and keeps its format. Text is stored as typed, so "=A1" from a person stays text. */
+export const setContent = (sheet: string, row: number, col: number, content: string | number): Edit => (workbook) =>
+  workbook.getSheetByName(sheet).setCell(address(row, col), content);
+
+/** Runs an edit on workbook bytes and returns the new bytes. */
+export function applyEdit(engine: Engine, bytes: Uint8Array, edit: Edit): Uint8Array {
+  const workbook = engine.Workbook.fromBytes(bytes);
+  try {
+    edit(workbook);
+    workbook.calculate();
+    return workbook.saveXlsxBytes();
+  } finally {
+    workbook.free();
+  }
+}
+
+/** Runs an edit on a copy and lists every cell whose content would change. */
+export function previewEdit(engine: Engine, bytes: Uint8Array, edit: Edit): CellChange[] {
+  const before = engine.Workbook.fromBytes(bytes);
+  const after = engine.Workbook.fromBytes(bytes);
+  try {
+    before.calculate();
+    edit(after);
+    after.calculate();
+    return after.sheetNames.flatMap((name) => compareSheets(name, sheetNamed(before, name), after.getSheetByName(name)));
+  } finally {
+    before.free();
+    after.free();
+  }
+}
+
+function compareSheets(sheet: string, before: Worksheet | null, after: Worksheet): CellChange[] {
+  const changes: CellChange[] = [];
+  const [rowsBefore, colsBefore] = extent(before);
+  const [rowsAfter, colsAfter] = extent(after);
+  const rows = Math.max(rowsBefore, rowsAfter);
+  const cols = Math.max(colsBefore, colsAfter);
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const old = before ? readValue(before, row, col) : null;
+      const next = readValue(after, row, col);
+      if (old !== next) changes.push({ sheet, row, col, before: old, after: next, shown: after.getFormattedValueAt(row, col) });
+    }
+  }
+  return changes;
+}
+
+export interface Difference {
+  sheet: string;
+  row: number;
+  col: number;
+  saved: CellContent;
+  here: CellContent;
+}
+
+/**
+ * Lists formulas that give another result here than the one stored in the file, because the engine can still differ
+ * from Excel without giving an error.
+ */
+export function findDifferences(workbook: Workbook): Difference[] {
+  const formulas = workbook.sheetNames.flatMap((sheet) => {
+    const worksheet = workbook.getSheetByName(sheet);
+    return formulaCells(worksheet).map(({ row, col }) => ({ sheet, row, col, saved: readValue(worksheet, row, col) }));
+  });
+  workbook.calculate();
+  return formulas
+    .map((formula) => ({ ...formula, here: readValue(workbook.getSheetByName(formula.sheet), formula.row, formula.col) }))
+    .filter(({ saved, here }) => differs(saved, here))
+    .sort((a, b) => workbook.sheetNames.indexOf(a.sheet) - workbook.sheetNames.indexOf(b.sheet) || a.row - b.row || a.col - b.col);
+}
+
+function differs(saved: CellContent, here: CellContent): boolean {
+  // Some programs save formulas without results. Then only an error is suspicious.
+  if (saved === null) return typeof here === "string" && here.startsWith("#");
+  if (typeof saved === "number" && typeof here === "number") return Math.abs(saved - here) > 1e-9 * Math.max(1, Math.abs(saved));
+  return saved !== here;
+}
+
+function formulaCells(sheet: Worksheet): { row: number; col: number }[] {
+  const cells: unknown = sheet.formulaCells;
+  return Array.isArray(cells) ? cells.map(({ row, col }) => ({ row: Number(row), col: Number(col) })) : [];
+}
+
+/** Rows and columns up to the last used cell. */
+export function extent(sheet: Worksheet | null): [rows: number, cols: number] {
+  // The engine returns [first row, first column, last row, last column], or null for an empty sheet.
+  const range: unknown = sheet?.usedRange();
+  if (!Array.isArray(range)) return [0, 0];
+  const [, , lastRow, lastCol] = range.map(Number);
+  return [(lastRow ?? -1) + 1, (lastCol ?? -1) + 1];
+}

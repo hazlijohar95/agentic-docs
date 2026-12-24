@@ -1,0 +1,535 @@
+import { initWasm, useXlsxViewerController, XlsxViewer, type XlsxViewerProps } from "@extend-ai/react-xlsx";
+import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useCallback, useEffect, useImperativeHandle, useMemo, useState } from "react";
+import { type Action, AskBox } from "./AskBox.tsx";
+import { AssistantPanel, type Proposal } from "./AssistantPanel.tsx";
+import { DocumentPane, type Extracting } from "./DocumentPane.tsx";
+import type { CellRef, Command, Job } from "./jobs/job.ts";
+import { extractTables } from "./lib/api.ts";
+import { openDocument, type SourceDocument } from "./lib/document.ts";
+import { type ReviewCell, type ReviewColumn, type ReviewTable, reviewTable } from "./lib/review.ts";
+import { cellKey, countOverwritten, fitColumns, holdsInserted, insertTable, parseCellKey, type SourcedCells, toA1 } from "./lib/sheet.ts";
+import { address, applyEdit, type Difference, type Edit, previewEdit, readValue, setContent, sheetNamed } from "./lib/workbook.ts";
+import { ReviewPanel } from "./ReviewPanel.tsx";
+import { SourceStrip } from "./SourceStrip.tsx";
+import { type SaveState, useSaving } from "./useSaving.ts";
+import { ChecksView } from "./views/ChecksView.tsx";
+import { InputsView } from "./views/InputsView.tsx";
+import { ReportView } from "./views/ReportView.tsx";
+
+const CHECK_TINT = "#ffe9a8";
+const TOP_LEFT = { row: 0, col: 0 };
+const MOST_SUGGESTIONS = 3;
+
+export type Panel = "assistant" | "documents";
+const PANELS: { id: Panel; title: string }[] = [
+  { id: "assistant", title: "Assistant" },
+  { id: "documents", title: "Documents" },
+];
+
+/**
+ * The grid's editor stays on its cell after Enter, so the next entry would replace the one just made. Handing the key
+ * to the grid once the editor has closed moves the selection as Excel does, over hidden and merged rows too.
+ */
+function moveAfterEnter(event: ReactKeyboardEvent<HTMLElement>) {
+  if (event.key !== "Enter" || event.altKey || event.nativeEvent.isComposing || !(event.target instanceof HTMLTextAreaElement)) return;
+  const grid = event.target.closest('[role="grid"]');
+  const { shiftKey } = event;
+  setTimeout(() => grid?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey, bubbles: true })));
+}
+
+type View = "sheet" | "report" | "inputs" | "checks";
+const VIEWS: { id: View; title: string; detail: string; words: string[] }[] = [
+  { id: "sheet", title: "Sheet", detail: "Work in the cells.", words: ["grid", "cells", "excel", "table"] },
+  { id: "report", title: "Report", detail: "Read the result with a chart and comments.", words: ["chart", "summary", "present", "board", "graph"] },
+  { id: "inputs", title: "Inputs", detail: "Change the assumptions in a form.", words: ["assumptions", "settings", "limits", "threshold", "currency", "period"] },
+  { id: "checks", title: "Checks", detail: "See what still needs attention.", words: ["errors", "review", "checklist", "validate", "problems"] },
+];
+
+const SAVE_LABELS: Record<SaveState, string> = { untouched: "", saving: "Saving", saved: "Saved in this browser", failed: "Not saved" };
+
+interface Review {
+  documentId: string;
+  tables: ReviewTable[];
+  active: number;
+}
+
+interface Props {
+  id: string;
+  /** When it was last saved in this browser, or null. */
+  savedAt: number | null;
+  file: ArrayBuffer;
+  fileName: string;
+  job: Job | null;
+  /** The sheet to open on, or null for the one the file was saved on. */
+  firstSheet: string | null;
+  /** Formulas that calculate differently here than in the program that saved the file. */
+  differences: Difference[];
+  initialPanel: Panel;
+  initialDocuments: SourceDocument[];
+  initialSourcedCells: SourcedCells;
+  /** Documents dropped on the page. */
+  incoming: File[];
+  visible: boolean;
+  onOpenWorkbook: () => void;
+  /** Saves now and tells whether every change is safe. */
+  saveRef: RefObject<(() => Promise<boolean>) | null>;
+  onSplit: (id: string) => void;
+}
+
+export function Workspace({
+  id,
+  savedAt,
+  file,
+  fileName,
+  job,
+  firstSheet,
+  differences,
+  initialPanel,
+  initialDocuments,
+  initialSourcedCells,
+  incoming,
+  visible,
+  onOpenWorkbook,
+  saveRef,
+  onSplit,
+}: Props) {
+  const [view, setView] = useState<View>("sheet");
+  const [panel, setPanel] = useState<Panel | null>(initialPanel);
+  const [warned, setWarned] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [proposal, setProposal] = useState<(Proposal & { revision: number }) | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [target, setTarget] = useState<CellRef | null>(firstSheet ? { sheet: firstSheet, row: 0, col: 0 } : null);
+  const [documents, setDocuments] = useState(initialDocuments);
+  const [shownPage, setShownPage] = useState<{ documentId: string; page: number; highlight: ReviewCell | null } | null>(null);
+  const [extracting, setExtracting] = useState<Extracting | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const [sourcedCells, setSourcedCells] = useState(initialSourcedCells);
+  const [error, setError] = useState<string | null>(null);
+
+  const controller = useXlsxViewerController({ file, fileName });
+  const { activeCell, activeSheet, subscribeToRevision, workbook } = controller;
+  const worksheet = controller.getActiveWorksheet();
+
+  // Edits, undo and redo change cells in place, so what depends on cell contents is recomputed per revision.
+  const [revision, setRevision] = useState(0);
+  useEffect(() => subscribeToRevision(() => setRevision((current) => current + 1)), [subscribeToRevision]);
+
+  const touched = controller.canUndo || controller.canRedo || warned || documents !== initialDocuments || sourcedCells !== initialSourcedCells;
+  const { state: saveState, save } = useSaving({
+    id,
+    savedAt,
+    touched,
+    version: useMemo(() => ({}), [revision, documents, sourcedCells, warned]),
+    contents: async () => {
+      const bytes = await controller.getXlsxBytes();
+      if (!bytes) throw new Error("The workbook is still loading.");
+      return {
+        fileName,
+        file: new Blob([new Uint8Array(bytes)]),
+        sheet: activeSheet?.name ?? null,
+        documents: documents.map(({ id, name, blob }) => ({ id, name, blob })),
+        sourcedCells: [...sourcedCells],
+        differences: warned ? [] : differences,
+      };
+    },
+    onSplit,
+  });
+  useImperativeHandle(saveRef, () => save, [save]);
+
+  /** What the job says about the workbook as it is now. */
+  const state = useMemo(() => {
+    if (!workbook || !job) return null;
+    const blocked = new Map(job.commands.map((command) => [command, command.blocked(workbook)]));
+    return {
+      blocked,
+      suggestions: job.commands.filter((command) => !blocked.get(command) && command.suggest(workbook)).slice(0, MOST_SUGGESTIONS),
+      checks: job.checks(workbook),
+      report: job.report(workbook),
+      inputs: job.inputs.map((field) => {
+        const sheet = sheetNamed(workbook, field.sheet);
+        return { field, value: sheet && readValue(sheet, field.row, field.col) };
+      }),
+    };
+  }, [workbook, job, revision]);
+  const failedChecks = state?.checks.filter(({ passed }) => !passed) ?? [];
+
+  // A proposal describes the workbook it was made from, so any later edit withdraws it.
+  const currentProposal = proposal?.revision === revision ? proposal : null;
+
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
+      event.preventDefault();
+      setAsking(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [visible]);
+
+  // The cell can only be selected once its sheet is the active one.
+  useEffect(() => {
+    if (!target || !activeSheet) return;
+    if (activeSheet.name === target.sheet) {
+      controller.revealRange({ start: target, end: target });
+      setTarget(null);
+      return;
+    }
+    const index = controller.tabs.findIndex((tab) => tab.name === target.sheet);
+    if (index < 0) setTarget(null);
+    else controller.setActiveTabIndex(index);
+  }, [target, activeSheet, controller]);
+
+  const showCell = ({ sheet, row, col }: CellRef) => {
+    setView("sheet");
+    setTarget({ sheet, row, col });
+  };
+
+  const attempt = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The change could not be made.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Every change that isn't typed into the grid goes through here, as one undo step. */
+  const change = async (edit: Edit, sheet: string) => {
+    const engine = await initWasm();
+    await controller.transformWorkbook((bytes) => ({ bytes: applyEdit(engine, bytes, edit), activeSheetName: sheet }));
+  };
+
+  const propose = (command: Command) =>
+    attempt(async () => {
+      const [engine, bytes] = await Promise.all([initWasm(), controller.getXlsxBytes()]);
+      if (!bytes) throw new Error("The workbook is still loading.");
+      setPanel("assistant");
+      setProposal({ command, changes: previewEdit(engine, bytes, command.edit), revision });
+    });
+
+  const apply = ({ command }: Proposal) =>
+    attempt(async () => {
+      await change(command.edit, command.sheet);
+      setProposal(null);
+      setView("sheet");
+    });
+
+  const activeDocument = documents.find((document) => document.id === shownPage?.documentId) ?? null;
+  const selectedKey = activeSheet && activeCell ? cellKey(activeSheet.name, activeCell) : null;
+  const selected = selectedKey ? (sourcedCells.get(selectedKey) ?? null) : null;
+
+  // Selecting a sheet cell turns the document to the place its value came from.
+  useEffect(() => {
+    if (selected) setShownPage({ documentId: selected.documentId, page: selected.source.page, highlight: selected.source });
+  }, [selected]);
+
+  /** Cells on this sheet that still hold a doubtful value nobody has confirmed. */
+  const toCheck = useMemo(() => {
+    const open = new Set<string>();
+    if (!worksheet || !activeSheet) return open;
+    for (const [key, sourced] of sourcedCells) {
+      const { sheetName, cell } = parseCellKey(key);
+      if (sheetName !== activeSheet.name || sourced.source.status !== "check" || sourced.confirmed) continue;
+      if (holdsInserted(worksheet, cell, sourced)) open.add(key);
+    }
+    return open;
+    // `revision` stands for the worksheet's contents, which change without a new worksheet object.
+  }, [worksheet, activeSheet, sourcedCells, revision]);
+
+  const getCellStyle = useCallback<NonNullable<XlsxViewerProps["getCellStyle"]>>(
+    ({ cell, sheetName }) => (toCheck.has(cellKey(sheetName, cell)) ? { backgroundColor: CHECK_TINT } : undefined),
+    [toCheck],
+  );
+
+  const table = review?.tables[review.active];
+  const destination = activeCell ?? TOP_LEFT;
+  const overwritten = useMemo(
+    () => (worksheet && table ? countOverwritten(worksheet, table, destination) : 0),
+    [worksheet, destination, table, revision],
+  );
+
+  const clearHighlight = () => setShownPage((current) => current && { ...current, highlight: null });
+
+  const openDocuments = async (files: File[]) => {
+    setError(null);
+    try {
+      for (const source of files) {
+        const document = await openDocument(source);
+        setDocuments((current) => [...current, document]);
+        setShownPage({ documentId: document.id, page: 1, highlight: null });
+        setPanel("documents");
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The file could not be opened.");
+    }
+  };
+
+  useEffect(() => {
+    if (incoming.length) void openDocuments(incoming);
+  }, [incoming]);
+
+  const extract = async (instructions: string) => {
+    if (!activeDocument || extracting) return;
+    const { id: documentId, blob, pages } = activeDocument;
+    const abort = new AbortController();
+    setError(null);
+    setExtracting({ documentId, rows: 0, cancel: () => abort.abort() });
+    try {
+      const onRows = (rows: number) => setExtracting((current) => current && { ...current, rows });
+      const { tables } = await extractTables(blob, instructions, onRows, abort.signal);
+      const filled = tables.filter((item) => item.rows.length > 0 && item.columns.length > 0);
+      if (!filled.length) throw new Error("No tables were found in this document.");
+      setReview({ documentId, tables: filled.map((item) => reviewTable(item, pages)), active: 0 });
+      setView("sheet");
+    } catch (cause) {
+      if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : "The extraction failed.");
+    } finally {
+      setExtracting(null);
+    }
+  };
+
+  const changeColumn = (index: number, change: Partial<ReviewColumn>) => {
+    setReview(
+      (current) =>
+        current && {
+          ...current,
+          tables: current.tables.map((item, position) =>
+            position === current.active
+              ? { ...item, columns: item.columns.map((column, at) => (at === index ? { ...column, ...change } : column)) }
+              : item,
+          ),
+        },
+    );
+  };
+
+  const insert = () => {
+    if (!review || !table) return;
+    setError(null);
+    try {
+      fitColumns(controller, table, destination);
+      const touched = insertTable(controller, table, destination, review.documentId);
+      setSourcedCells((current) => {
+        const next = new Map(current);
+        for (const [key, sourced] of touched) {
+          if (sourced) next.set(key, sourced);
+          else next.delete(key);
+        }
+        return next;
+      });
+      const tables = review.tables.filter((item) => item !== table);
+      setReview(tables.length ? { ...review, tables, active: 0 } : null);
+      clearHighlight();
+      if (tables.length) controller.selectCell({ row: destination.row + table.rows.length + 2, col: destination.col });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The table could not be inserted.");
+    }
+  };
+
+  const selectNextCheck = () => {
+    const cells = [...toCheck].map((key) => parseCellKey(key).cell).sort((a, b) => a.row - b.row || a.col - b.col);
+    const next = cells.find((cell) => !activeCell || cell.row > activeCell.row || (cell.row === activeCell.row && cell.col > activeCell.col));
+    const target = next ?? cells[0];
+    if (!target) return;
+    controller.selectCell(target);
+    controller.revealRange({ start: target, end: target });
+  };
+
+  const confirmSelected = () => {
+    if (selectedKey && selected) setSourcedCells(new Map(sourcedCells).set(selectedKey, { ...selected, confirmed: true }));
+  };
+
+  const views = VIEWS.filter(({ id }) => id === "sheet" || job);
+  const actions: Action[] = [
+    ...(job?.commands ?? []).map((command) => ({ ...command, blocked: state?.blocked.get(command) ?? null, run: () => void propose(command) })),
+    ...views.filter(({ id }) => id !== view).map((item) => ({ ...item, title: `Go to ${item.title.toLowerCase()}`, blocked: null, run: () => setView(item.id) })),
+    {
+      id: "document",
+      title: "Add figures from a document",
+      detail: "Turn a PDF, scan or photo into rows.",
+      words: ["extract", "import", "invoice", "receipt", "statement", "pdf", "image", "table", "upload"],
+      blocked: null,
+      run: () => setPanel("documents"),
+    },
+    { id: "add-sheet", title: "Add a sheet", detail: "Adds an empty sheet to this workbook.", words: ["new", "tab"], blocked: null, run: () => { setView("sheet"); controller.addSheet(); } },
+    { id: "open", title: "Open a workbook", detail: "Replaces the one that is open.", words: ["file", "import", "excel", "xlsx", "upload"], blocked: null, run: onOpenWorkbook },
+    { id: "download", title: "Download as Excel", detail: "Gives you an .xlsx file with the formulas.", words: ["export", "save", "xlsx"], blocked: controller.canExport ? null : "The workbook is still loading.", run: () => void controller.exportXlsx() },
+  ];
+
+  return (
+    <div className="workspace" inert={!visible}>
+      <header>
+        <a className="home-link" href="#" title="All jobs">
+          Agentic Docs
+        </a>
+        <span className="workbook-name">{fileName}</span>
+        <span className="save-state" role="status">
+          {SAVE_LABELS[saveState]}
+        </span>
+        {job && (
+          <nav className="tabs views" aria-label="Views">
+            {views.map(({ id, title }) => (
+              <button key={id} type="button" className="tab" aria-pressed={view === id} onClick={() => setView(id)}>
+                {title}
+                {id === "checks" && failedChecks.length > 0 && <span className="count">{failedChecks.length}</span>}
+              </button>
+            ))}
+          </nav>
+        )}
+        <button type="button" className="ask-open" onClick={() => setAsking(true)}>
+          Ask or search <kbd>{/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K"}</kbd>
+        </button>
+        <button type="button" className="button" disabled={busy || !controller.canUndo} onClick={controller.undo}>
+          Undo
+        </button>
+        <button type="button" className="button" disabled={busy || !controller.canRedo} onClick={controller.redo}>
+          Redo
+        </button>
+        <button type="button" className="button" disabled={!controller.canExport} onClick={() => void controller.exportXlsx()}>
+          Download
+        </button>
+        <div className="tabs panel-tabs">
+          {PANELS.map(({ id, title }) => (
+            <button key={id} type="button" className="tab" aria-pressed={panel === id} onClick={() => setPanel(panel === id ? null : id)}>
+              {title}
+            </button>
+          ))}
+        </div>
+      </header>
+      {error && (
+        <div className="notice notice-error" role="alert">
+          {error}
+          <button type="button" className="button" onClick={() => setError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {saveState === "failed" && (
+        <div className="notice notice-error" role="alert">
+          This workbook could not be saved in the browser. Download it to keep your changes.
+          <button type="button" className="button" onClick={() => void save()}>
+            Try again
+          </button>
+        </div>
+      )}
+      {differences[0] && !warned && (
+        <div className="notice notice-check" role="alert">
+          <span>
+            <strong>
+              {differences.length} {differences.length === 1 ? "formula calculates" : "formulas calculate"} differently here than in the saved file.
+            </strong>{" "}
+            {differences[0].sheet}!{address(differences[0].row, differences[0].col)} was saved as {differences[0].saved ?? "empty"} and becomes {differences[0].here ?? "empty"} when this workbook recalculates.
+            Keep your original file. Formulas that use today's date can also cause this.
+          </span>
+          <button type="button" className="button" onClick={() => showCell(differences[0]!)}>
+            Show cell
+          </button>
+          <button type="button" className="button" onClick={() => setWarned(true)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      <main data-panel={panel ?? "none"}>
+        <div className="content">
+          <div className="sheet-area" inert={view !== "sheet"}>
+            {review && table && (
+              <ReviewPanel
+                tables={review.tables}
+                active={review.active}
+                selected={table.rows.flat().find((cell) => cell && cell === shownPage?.highlight) ?? null}
+                destination={toA1(destination)}
+                overwritten={overwritten}
+                onActivate={(active) => {
+                  setReview({ ...review, active });
+                  clearHighlight();
+                }}
+                onColumnChange={changeColumn}
+                onSelect={(cell) => setShownPage({ documentId: review.documentId, page: cell.page, highlight: cell })}
+                onInsert={insert}
+                onClose={() => setReview(null)}
+              />
+            )}
+            {sourcedCells.size > 0 && (
+              <SourceStrip
+                address={activeCell && toA1(activeCell)}
+                sourced={selected}
+                unchanged={!!worksheet && !!activeCell && !!selected && holdsInserted(worksheet, activeCell, selected)}
+                documentName={documents.find((document) => document.id === selected?.documentId)?.name ?? null}
+                remaining={toCheck.size}
+                onConfirm={confirmSelected}
+                onNext={selectNextCheck}
+              />
+            )}
+            <div className="sheet" onKeyDownCapture={moveAfterEnter}>
+              <XlsxViewer controller={controller} height="100%" rounded={false} showDefaultToolbar={false} selectionColor="#1d5c4a" getCellStyle={getCellStyle} />
+            </div>
+            <div className="sheet-tabs">
+              <div className="tabs">
+                {controller.tabs.map((tab, index) => (
+                  <button
+                    key={tab.name}
+                    type="button"
+                    className="tab"
+                    aria-pressed={index === controller.activeTabIndex}
+                    onClick={() => controller.setActiveTabIndex(index)}
+                  >
+                    {tab.name}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className="button" onClick={() => controller.addSheet()}>
+                Add sheet
+              </button>
+            </div>
+          </div>
+          {/* The other views lie over the sheet, which stays mounted so that it keeps its scroll position. */}
+          {state && view !== "sheet" && (
+            <div className="view">
+              {view === "report" && <ReportView report={state.report} onSelect={showCell} />}
+              {view === "inputs" && (
+                <InputsView
+                  fields={state.inputs}
+                  onChange={({ sheet, row, col }, value) => void attempt(() => change(setContent(sheet, row, col, value), activeSheet?.name ?? sheet))}
+                />
+              )}
+              {view === "checks" && <ChecksView checks={state.checks} onSelect={showCell} />}
+            </div>
+          )}
+        </div>
+        {panel === "assistant" && (
+          <AssistantPanel
+            suggestions={state?.suggestions ?? []}
+            failedChecks={failedChecks}
+            proposal={currentProposal}
+            busy={busy}
+            onPropose={(command) => void propose(command)}
+            onApply={() => currentProposal && void apply(currentProposal)}
+            onCancel={() => setProposal(null)}
+            onOpenChecks={() => setView("checks")}
+            onOpenDocuments={() => setPanel("documents")}
+            onAsk={() => setAsking(true)}
+          />
+        )}
+        {panel === "documents" && (
+          <DocumentPane
+            documents={documents}
+            active={activeDocument}
+            page={shownPage?.page ?? 1}
+            highlight={shownPage?.highlight ?? null}
+            extracting={extracting}
+            onOpen={(files) => void openDocuments(files)}
+            onActivate={(document) => setShownPage({ documentId: document.id, page: 1, highlight: null })}
+            onPage={(page) => setShownPage((current) => current && { ...current, page })}
+            onExtract={(instructions) => void extract(instructions)}
+          />
+        )}
+      </main>
+      {asking && <AskBox actions={actions} onClose={() => setAsking(false)} />}
+    </div>
+  );
+}

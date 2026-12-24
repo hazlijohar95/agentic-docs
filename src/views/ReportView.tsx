@@ -1,0 +1,106 @@
+import type { CellRef, Figure, Report } from "../jobs/job.ts";
+
+const money = (value: number) => Math.round(value).toLocaleString("en-US");
+const signed = (value: number) => `${value > 0 ? "+" : ""}${money(value)}`;
+const percentOf = ({ variance, budget }: Figure) => (budget ? `${((variance / Math.abs(budget)) * 100).toFixed(1)}%` : "no budget");
+
+export function ReportView({ report, onSelect }: { report: Report | null; onSelect: (cell: CellRef) => void }) {
+  if (!report) return <p className="view-empty">The report appears once the actuals are compared with the budget. Start with the suggestion on the right.</p>;
+
+  const lines = [...report.lines].sort((a, b) => a.variance - b.variance);
+  const flagged = lines.filter((line) => line.flagged);
+  const widest = Math.max(1, ...lines.map(({ variance }) => Math.abs(variance)));
+  return (
+    <article className="report">
+      <header>
+        <h2>Budget vs actual</h2>
+        <p className="muted">
+          {report.company}, {report.period}. Amounts in {report.currency}.
+        </p>
+      </header>
+      <div className="figures">
+        {report.totals.map((figure) => (
+          <div key={figure.label} className="figure">
+            <span>{figure.label}</span>
+            <strong>{money(figure.actual)}</strong>
+            <span>
+              {money(Math.abs(figure.variance))} {figure.variance < 0 ? "worse" : "better"} than budget ({percentOf(figure)})
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <section>
+        <div className="chart-head">
+          <h3>Variance by account</h3>
+          <ul className="legend">
+            <li className="is-worse">Worse than budget</li>
+            <li className="is-better">Better than budget</li>
+          </ul>
+        </div>
+        <ul className="bars">
+          {lines.map((line) => {
+            const width = `${(Math.abs(line.variance) / widest) * 100}%`;
+            const summary = `${line.label}: actual ${money(line.actual)}, budget ${money(line.budget)}, variance ${signed(line.variance)}`;
+            return (
+              <li key={line.cell.row}>
+                <button type="button" className="bar-row" aria-label={summary} onClick={() => onSelect(line.cell)}>
+                  <span className="bar-label">{line.label}</span>
+                  <span className="bar-side is-worse">
+                    {line.variance < 0 && (
+                      <>
+                        <span className="bar-value">{signed(line.variance)}</span>
+                        <span className="bar" style={{ width }} />
+                      </>
+                    )}
+                  </span>
+                  <span className="bar-side is-better">
+                    {line.variance > 0 && <span className="bar" style={{ width }} />}
+                    {line.variance >= 0 && <span className="bar-value">{signed(line.variance)}</span>}
+                  </span>
+                  <span className="tip" aria-hidden="true">
+                    <strong>{signed(line.variance)}</strong> Actual {money(line.actual)}, budget {money(line.budget)}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section>
+        <h3>Marked variances</h3>
+        {flagged.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th className="number">Actual</th>
+                <th className="number">Budget</th>
+                <th className="number">Variance</th>
+                <th>Comment</th>
+              </tr>
+            </thead>
+            <tbody>
+              {flagged.map((line) => (
+                <tr key={line.cell.row}>
+                  <td>{line.label}</td>
+                  <td className="number">{money(line.actual)}</td>
+                  <td className="number">{money(line.budget)}</td>
+                  <td className="number">
+                    <button type="button" className="link" title="Show in the sheet" onClick={() => onSelect(line.cell)}>
+                      {signed(line.variance)}
+                    </button>
+                  </td>
+                  <td>{line.comment || <span className="muted">No comment yet</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted">No variance passes both limits.</p>
+        )}
+      </section>
+    </article>
+  );
+}
