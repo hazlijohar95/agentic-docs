@@ -123,6 +123,7 @@ Then ask, for example: "Compare actuals.csv with budget.xlsx in a new workbook a
 
 | Tool | What it does |
 | --- | --- |
+| `list_files` | Lists the spreadsheets, memos and slides in your folders, newest first |
 | `read_spreadsheet` | Shows the cells of any Excel or CSV file as they were saved |
 | `start_budget_vs_actual` | Makes a new workbook without accounts |
 | `import_accounts` | Fills Actuals or Budget from a file. The agent names the columns and rows |

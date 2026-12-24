@@ -15,6 +15,7 @@ import type { WorkbookResult, WorkbookTask } from "./workbook.ts";
 type Folders = Awaited<ReturnType<typeof openFolders>>;
 
 const INSTRUCTIONS = `Compares a budget with actuals in an Excel workbook, and makes memos (.docx) and slides (.pptx) with figures that stay linked to it. The workbook is the only source of the numbers.
+When the user doesn't name a file, look for it with list_files. If more than one could be meant, ask which.
 From an accounting export to a memo: read_spreadsheet to see its layout, start_budget_vs_actual, import_accounts for Actuals and for Budget, compare_with_budget, set_cells for the comments, create_document.
 Import from a file whenever there is one, instead of typing its numbers. Never work out a result yourself: the workbook calculates it. After an import, check that totalsWritten agrees with the totals in the source, and tell the user which rows were skipped.
 The workbook doesn't say why a variance happened. Ask the user for the reasons and never make one up.
@@ -49,6 +50,17 @@ function createServer(folders: Folders) {
     return json({ saved: file ? opened.path : null, ...answer });
   };
   const changes = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+
+  server.registerTool(
+    "list_files",
+    {
+      title: "List files",
+      description: "Lists the spreadsheets, memos and slides in a folder, newest first, and the folders inside it.",
+      inputSchema: z.object({ folder: z.string().optional().describe("Path of the folder. All folders this server may use if left out.") }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ folder }) => json({ folders: await Promise.all((folder === undefined ? folders.folders : [folder]).map(folders.list)) }),
+  );
 
   server.registerTool(
     "read_spreadsheet",
