@@ -122,3 +122,26 @@ test("a total or a note beside the months isn't added to the amounts", () => {
   expect(inspect(changed, job.report)!.lines.find(({ label }) => label === "Subscriptions")).toMatchObject({ actual: 1_261_700 });
   expect(failed(changed).some((detail) => detail.startsWith("The sheet shows"))).toBe(false);
 });
+
+test("interest and tax come below operating profit", () => {
+  const add = (sheet: string, row: number, ...cells: (string | number)[]) => (workbook: Workbook) => cells.forEach((content, col) => write(workbook.getSheetByName(sheet), row, col, content));
+  const edits = [add("Actuals", 11, "9000", "Interest received", "Other income", 500, 0, 0), add("Actuals", 12, "9100", "Tax", "other cost", 9_000, 0, 0), add("Budget", 10, "9100", "Tax", "Other cost", 7_000, 0, 0)];
+  const changed = run(...edits, command("compare"));
+  const report = inspect(changed, job.report)!;
+  expect(report.totals.map(({ label, actual, variance }) => [label, actual, variance])).toEqual([
+    ["Total revenue", 1_487_400, -19_600],
+    ["Total costs", 1_380_300, -64_800],
+    ["Operating profit", 107_100, -84_400],
+    ["Other income", 500, 500],
+    ["Other costs", 9_000, -2_000],
+    ["Net profit", 98_600, -85_900],
+  ]);
+  expect(failed(changed).join()).not.toMatch(/the sources give|no total includes/);
+  const { figures, slides } = job.publish(report);
+  expect(figures.fig_headline!.content).toBe("Net profit is 85,900 worse than budget (-46.6%)");
+  expect(slides.slides.find((slide) => slide.type === "figures")).toMatchObject({ items: [{ label: "Total revenue" }, { label: "Total costs" }, { label: "Operating profit" }, { label: "Net profit" }] });
+});
+
+test("an account without a known type is reported", () => {
+  expect(failed(run((workbook) => write(workbook.getSheetByName("Budget"), 1, 2, "Sales")))).toContainEqual(expect.stringContaining('Subscriptions is "Sales" on Budget, so no total includes it.'));
+});

@@ -191,7 +191,7 @@ test("cells keep their formulas and their kind of content", async () => {
     ["Variance!D2", 5, "it has a formula"],
     ["Variance!I2", "=1+1", "formulas can't be written"],
     ["Actuals!D2", "5", "needs a number"],
-    ["Actuals!C2", "Income", "Revenue or Cost"],
+    ["Actuals!C2", "Income", "the type is one of"],
     ["Inputs!B6", -1, "zero or more"],
     ["Nowhere!A1", 1, "isn't a cell in this workbook"],
   ];
@@ -210,4 +210,14 @@ test("a workbook with something that can't be kept is left alone", async () => {
   expect((await call("compare_with_budget", { workbook: "book.xlsm" })).text).toContain("Only an .xlsx workbook");
   writeFileSync(at("other.xlsx"), readFileSync(new URL("../public/blank.xlsx", import.meta.url)));
   expect((await call("read_report", { workbook: "other.xlsx" })).text).toContain("isn't a budget vs actual workbook");
+});
+
+test("a subtotal with the code of its heading isn't imported as an account", async () => {
+  // This is how Digits exports a profit and loss.
+  const rows = [" ,EXPENSES,", "61000,   Payroll,", "61100,       Salaries,500", "61000,   Total Payroll,500", "62000,   Total Energies fuel,40", "60000,TOTAL EXPENSES,540", " ,OTHER EXPENSES,", "94000,   Taxes,10"];
+  writeFileSync(at("export.csv"), rows.join("\n"));
+  const blocks = [{ type: "Cost", first_row: 1, last_row: 6 }, { type: "Other cost", first_row: 7, last_row: 8 }];
+  const { answer } = await call("import_accounts", { workbook: book, sheet: "Actuals", source: "export.csv", code_column: "A", account_column: "B", periods: [{ name: "Jun 2025", column: "C" }], blocks });
+  expect(answer).toMatchObject({ accountsWritten: 3, totalsWritten: { Cost: { "Jun 2025": 540 }, "Other cost": { "Jun 2025": 10 } } });
+  expect(answer.skipped).toEqual(expect.arrayContaining([{ row: 4, label: "Total Payroll", reason: "a total" }, { row: 6, label: "TOTAL EXPENSES", reason: "a total" }]));
 });

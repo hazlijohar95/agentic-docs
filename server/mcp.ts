@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { comparedJson, updatedJson } from "./answer.ts";
+import { ACCOUNT_TYPES } from "../src/jobs/budget-vs-actual.ts";
 import { openFolders } from "./files.ts";
 import type { OfficeResult, OfficeTask } from "./office.ts";
 import { createRunner, OFFICE_WORKER, WORKBOOK_WORKER } from "./runner.ts";
@@ -31,7 +32,7 @@ const workbook = z.string().describe("Path of the Excel workbook (.xlsx or .xlsm
 const file = z.string().describe("Path of the memo (.docx) or slides (.pptx)");
 const REPORT = "Answers with the inputs, the totals, the marked variances with the cell for each comment, the checks that failed and the warnings. A positive variance is better than budget, for revenue and for costs.";
 const sourceSheet = z.enum(["Actuals", "Budget"]).describe("The sheet to fill. Everything on it is replaced.");
-const type = z.enum(["Revenue", "Cost"]);
+const type = z.enum(ACCOUNT_TYPES).describe("Revenue and Cost make up operating profit. Use Other income and Other cost for what comes below it, such as interest, tax and one-off gains or losses.");
 const json = (answer: object) => ({ content: [{ type: "text" as const, text: JSON.stringify(answer) }] });
 
 const run = createRunner<OfficeTask, OfficeResult>(OFFICE_WORKER);
@@ -104,7 +105,7 @@ function createServer(folders: Folders) {
     {
       title: "Import accounts from a file",
       description: `Fills the Actuals or the Budget sheet from an Excel or CSV file. You say which columns and rows to use, and the numbers are copied without passing through you. Look at the file with read_spreadsheet first.
-Leave subtotals and headings out of the blocks. Rows that start with "Total" and rows without amounts are skipped and listed. A comparison that was already made is made again.`,
+Leave subtotals and headings out of the blocks. Totals and rows without amounts are skipped and listed. Check that no subtotal was imported as an account. A comparison that was already made is made again.`,
       inputSchema: z.object({
         workbook,
         sheet: sourceSheet,
@@ -123,7 +124,7 @@ Leave subtotals and headings out of the blocks. Rows that start with "Total" and
             }),
           )
           .min(1)
-          .describe("The rows with revenue accounts and those with cost accounts"),
+          .describe("The rows with accounts, by type"),
       }),
       annotations: changes,
     },
