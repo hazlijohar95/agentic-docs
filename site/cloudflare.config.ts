@@ -5,6 +5,8 @@ export default defineConfig({
   worker: {
     name: "agentic-docs-site",
     entrypoint,
+    // Keep in step with SITE_URL in vite.config.ts.
+    domains: ["flightworkly.com", "www.flightworkly.com"],
     compatibilityDate: "2026-12-17",
     assets: { runWorkerFirst: ["/api/*"], notFoundHandling: "404-page" },
     env: {
