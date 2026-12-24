@@ -253,7 +253,7 @@ const MOST_ROWS = 4;
 
 function FigureDifference({ before, after }: Pick<FigureChange, "before" | "after">) {
   if (after === null) return <span>No longer in the workbook, so it stays as it is.</span>;
-  if (before === "") return <span>You typed over this. The workbook says {String(after)}, and an update leaves your text alone.</span>;
+  if (before === "") return <span>This was typed over or deleted. {typeof after === "string" ? `The workbook says ${after}, and an` : "An"} update leaves the document as it is.</span>;
   if (typeof before === "string" || typeof after === "string") {
     return (
       <span>

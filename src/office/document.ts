@@ -40,17 +40,19 @@ export function createDocument(template: Uint8Array, title: string, blocks: Bloc
   }
   if (!blocks.length) insertXml(body, `<w:p ${NS}/>`, section);
   writeXml(parts, name, root);
+  writeExpected(parts, linkedKeys(root));
   describe(parts, title);
   return pack(parts);
 }
 
-/** What the document shows for each figure that is linked to the workbook. Empty when someone typed over it. */
+/** What the document shows for each figure that is linked to the workbook. Empty when someone typed over it or deleted it. */
 export function readFigures(bytes: Uint8Array): Shown {
   const parts = unpack(bytes);
   const root = readXml(parts, documentPart(parts));
   return [
     ...bookmarks(root).map(({ key, runs, broken }): Shown[number] => [key, broken ? "" : runs.map(runText).join("")]),
     ...tables(root).map(([key, table]): Shown[number] => [key, childrenOf(table, W, "tr").map((row) => childrenOf(row, W, "tc").map(cellText))]),
+    ...without(readExpected(parts), linkedKeys(root)).map((key): Shown[number] => [key, ""]),
   ];
 }
 
@@ -80,6 +82,7 @@ export function unlinkFigure(bytes: Uint8Array, key: string): Uint8Array {
   for (const bookmark of bookmarks(root)) if (bookmark.key === key) bookmark.marks.forEach(removeNode);
   for (const caption of all(root, W, "tblCaption")) if (caption.getAttributeNS(W, "val") === key) removeNode(caption);
   writeXml(parts, name, root);
+  if (readExpected(parts).includes(key)) writeExpected(parts, readExpected(parts).filter((expected) => expected !== key));
   return pack(parts);
 }
 
@@ -87,6 +90,44 @@ export function documentPart(parts: Parts): string {
   const name = readRelationships(parts, "").find(({ type }) => type.endsWith("/officeDocument"))?.target;
   if (!name || !parts[name]) throw new Error("This isn't a Word document.");
   return name;
+}
+
+/**
+ * Word deletes a bookmark when someone types over all of its text, and the figure would then go stale without a word. So
+ * the document also keeps a list of the keys it should have, as a document variable, which Word saves and doesn't show.
+ */
+const EXPECTED = "linkedFigures";
+
+/** Empty for a document made before there was such a list. */
+export function readExpected(parts: Parts): string[] {
+  const settings = settingsPart(parts);
+  const variable = settings && all(readXml(parts, settings), W, "docVar").find((element) => element.getAttributeNS(W, "name") === EXPECTED);
+  return variable ? (variable.getAttributeNS(W, "val") ?? "").split(" ").filter(isKey) : [];
+}
+
+export function writeExpected(parts: Parts, keys: string[]): void {
+  const settings = settingsPart(parts);
+  if (!settings) return;
+  const root = readXml(parts, settings);
+  for (const element of all(root, W, "docVar")) if (element.getAttributeNS(W, "name") === EXPECTED) removeNode(element);
+  // Word is strict about the order of settings, and these come right after `compat`.
+  const list = childOf(root, W, "docVars") ?? insertXml(root, `<w:docVars ${NS}/>`, (childOf(root, W, "compat")?.nextSibling as Element | null | undefined) ?? childOf(root, W, "rsids") ?? null);
+  insertXml(list, `<w:docVar ${NS} w:name="${EXPECTED}" w:val="${keys.join(" ")}"/>`);
+  writeXml(parts, settings, root);
+}
+
+const settingsPart = (parts: Parts) => readRelationships(parts, documentPart(parts)).find(({ type, target }) => type.endsWith("/settings") && parts[target])?.target;
+
+export const linkedKeys = (root: Element): string[] => [...bookmarks(root).map(({ key }) => key), ...tables(root).map(([key]) => key)];
+
+/** The keys that are left after taking away the others, each as often as it comes up. */
+export function without(keys: string[], others: string[]): string[] {
+  const left = [...others];
+  return keys.filter((key) => {
+    const index = left.indexOf(key);
+    if (index >= 0) left.splice(index, 1);
+    return index < 0;
+  });
 }
 
 const runXml = (text: string) => `<w:r><w:t xml:space="preserve">${escape(text)}</w:t></w:r>`;

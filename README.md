@@ -67,10 +67,10 @@ jq '{code, message, updated, kept, warnings}' updated.json
 | Status | Meaning | On update |
 | --- | --- | --- |
 | `outdated` | The file shows another value than the workbook. | Written |
-| `edited` | Someone typed over a figure in Word, used tracked changes on it, or changed the columns of a table. `old` is null when the file no longer shows one clear value. | Left alone |
+| `edited` | Someone typed over a figure in Word or deleted it, used tracked changes on it, or changed the columns of a table. `old` is null when the file no longer shows one clear value. | Left alone |
 | `missing` | The workbook no longer has this figure. `new` is null. | Left alone |
 
-Typing inside a table cell, inside the link of a figure in Word, or in a linked text box on a slide can't be told apart from an old value. It counts as `outdated` and is replaced; `updated` then holds what was there in `old`.
+Word deletes the link of a figure when someone types over all of it, so a figure that was typed over and one that was deleted look the same. Typing inside a table cell, into the middle of a figure in Word, or in a linked text box on a slide can't be told apart from an old value. It counts as `outdated` and is replaced; `updated` then holds what was there in `old`.
 
 **Read the warnings.** They say when a number may be wrong:
 
@@ -120,6 +120,8 @@ The links are ordinary parts of the file, so they are still there after editing 
 | Text | A bookmark named after the key | The name of the text box |
 | Table | The table's title | The name of the table |
 | Chart | Not supported | The name of the chart, with its data in the workbook inside |
+
+Word deletes a bookmark when someone types over all of its text. A memo therefore also lists the keys it should have, in the document variable `linkedFigures`, so that such a figure is still reported.
 
 When a file differs from its workbook, the app lists each difference and changes nothing until you choose to update. A figure in Word that someone typed over is reported and never overwritten, and so is a table whose columns were changed. The Word editor drops the links of a paragraph when its formatting changes, so `src/office/keep-links.ts` puts them back whenever the file leaves the editor.
 
