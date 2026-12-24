@@ -1,5 +1,5 @@
 import { initWasm } from "@extend-ai/react-xlsx/vanilla";
-import { budgetVsActual as job, fillLedger, type Inputs, type Line, start } from "../src/jobs/budget-vs-actual.ts";
+import { ACCOUNT_TYPES, type AccountType, budgetVsActual as job, fillLedger, type Inputs, type Line, start } from "../src/jobs/budget-vs-actual.ts";
 import type { CellRef } from "../src/jobs/job.ts";
 import { calculateAndCompare, nameOf, type Warning } from "../src/jobs/publish.ts";
 import { readAmount } from "../src/lib/compare.ts";
@@ -20,7 +20,7 @@ export interface Import {
   account: string;
   periods: { name: string; column: string }[];
   /** The rows with accounts, counted from 1. */
-  blocks: { type: "Revenue" | "Cost"; firstRow: number; lastRow: number; reverseSign?: boolean | undefined }[];
+  blocks: { type: AccountType; firstRow: number; lastRow: number; reverseSign?: boolean | undefined }[];
 }
 
 export type WorkbookTask =
@@ -126,13 +126,14 @@ function describeReport(workbook: Workbook, warnings: Warning[]): object {
 
 /** What was written, to compare with the totals in the source. */
 function summarize(periods: string[], lines: Line[]): object {
-  const totals = (["Revenue", "Cost"] as const).map((type) => {
+  const totals = ACCOUNT_TYPES.filter((type) => lines.some((line) => line[2] === type)).map((type) => {
     const amounts = periods.map((period, index) => [period, cents(lines.filter((line) => line[2] === type).reduce((sum, line) => sum + (amountsOf(line)[index] ?? 0), 0))]);
     return [type, Object.fromEntries(amounts)];
   });
   return { accountsWritten: lines.length, totalsWritten: Object.fromEntries(totals) };
 }
 
+const TOTAL = /^(sub-?\s?)?total\b\s*/i;
 const amountsOf = ([, , , ...amounts]: Line) => amounts;
 
 function fill(sheet: SourceSheet, periods: string[], lines: Line[]): Edit {
@@ -163,6 +164,12 @@ function readLines(table: Table, { code, account, periods, blocks }: Import): { 
   const outside = [codeCol, accountCol, ...amountCols].find((col) => col >= table.cols);
   if (outside !== undefined) throw refuse(`Column ${columnName(outside)} is empty in ${table.name}.`);
 
+  const nameAt = (row: number) => String(table.read(row, accountCol) ?? "").trim();
+  // Some exports give a total the code of its heading. An account can start with "Total" too, so only a name that is above it counts.
+  const headings = new Map<string, number>();
+  for (let row = table.rows - 1; row >= 0; row -= 1) headings.set(nameAt(row).toLowerCase(), row);
+  const totalsHeading = (name: string, row: number) => (headings.get(name.replace(TOTAL, "").toLowerCase()) ?? row) < row;
+
   const lines: Line[] = [];
   const skipped: object[] = [];
   const seen = new Set<number>();
@@ -171,11 +178,11 @@ function readLines(table: Table, { code, account, periods, blocks }: Import): { 
     for (let row = firstRow - 1; row < lastRow; row += 1) {
       if (seen.has(row)) throw refuse(`Row ${row + 1} is in two blocks.`);
       seen.add(row);
-      const [lineCode, name] = [codeCol, accountCol].map((col) => String(table.read(row, col) ?? "").trim()) as [string, string];
+      const [lineCode, name] = [String(table.read(row, codeCol) ?? "").trim(), nameAt(row)];
       const amounts = amountCols.map((col) => amountAt(table, row, col));
       const hasAmounts = amounts.some((amount) => amount !== null);
       if (!lineCode && !name && !hasAmounts) continue;
-      const isTotal = (!lineCode || codeCol === accountCol) && /^(sub-?\s?)?total\b/i.test(name);
+      const isTotal = TOTAL.test(name) && (!lineCode || codeCol === accountCol || totalsHeading(name, row));
       if (isTotal || !hasAmounts) skipped.push({ row: row + 1, label: name || lineCode, reason: isTotal ? "a total" : "no amounts" });
       else if (!lineCode) throw refuse(`Row ${row + 1} (${name || "no name"}) has amounts but no code in column ${code}. Leave the row out, or use the column with the names for the codes too.`);
       else lines.push([lineCode, name || lineCode, type, ...amounts.map((amount) => (reverseSign && amount ? -amount : amount))]);
@@ -237,7 +244,7 @@ function setCells(cells: { cell: string; value: string | number }[]): [Edit, () 
       const before = readValue(sheet, at.row, at.col);
       if (typeof value === "string" && (typeof before === "number" || isAmount(at))) throw refuse("it needs a number, without quotation marks.");
       if (typeof value === "number" && isLimit(at) && value < 0) throw refuse("it needs a number that is zero or more.");
-      if (isType(at) && value !== "Revenue" && value !== "Cost") throw refuse("the type is Revenue or Cost.");
+      if (isType(at) && !ACCOUNT_TYPES.some((type) => type === value)) throw refuse(`the type is one of ${ACCOUNT_TYPES.join(", ")}.`);
       setContent(at.sheet, at.row, at.col, value)(workbook);
       changed.push({ cell: nameOf(at), before, after: value });
     }

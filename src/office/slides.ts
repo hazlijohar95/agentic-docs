@@ -202,12 +202,13 @@ function insertSlide(parts: Parts, slide: Slide, figures: Figures, at: number): 
   if (slide.type === "figures") {
     const gap = 304800;
     const width = Math.round((AREA.width - gap * (slide.items.length - 1)) / slide.items.length);
+    const size = slide.items.length > 3 ? 32 : 44;
     slide.items.forEach(({ label, value, note }, index) => {
       const x = AREA.x + index * (width + gap);
       shapes.push(
         lineXml(next(), { x, y: AREA.y + 457200, width, height: 0 }),
         textBox(label, { x, y: AREA.y + 533400, width, height: 400050 }, { size: 16, muted: true }),
-        textBox(value, { x, y: AREA.y + 933450, width, height: 831850 }, { size: 44, bold: true }),
+        textBox(value, { x, y: AREA.y + 933450, width, height: 831850 }, { size, bold: true }),
         textBox(note, { x, y: AREA.y + 1765300, width, height: 685800 }, { size: 16, muted: true }),
       );
     });

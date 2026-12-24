@@ -11,8 +11,13 @@ const VARIANCE = "Variance";
 const NOT_COMPARED = "Compare the actuals with the budget first.";
 
 const MONTHS = ["Jan 2026", "Feb 2026", "Mar 2026"];
+/** The kinds of accounts, in the order of the report. The last two come below operating profit, such as interest and tax. */
+export const ACCOUNT_TYPES = ["Revenue", "Cost", "Other income", "Other cost"] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+const isIncome = (type: string) => type === "Revenue" || type === "Other income";
+const isOther = (type: string) => type.startsWith("Other ");
 /** An account with an amount for each period. An empty amount counts as zero. */
-export type Line = [code: string, account: string, type: "Revenue" | "Cost", ...amounts: (number | null)[]];
+export type Line = [code: string, account: string, type: AccountType, ...amounts: (number | null)[]];
 
 const SAMPLE_ACTUALS: Line[] = [
   ["4000", "Subscriptions", "Revenue", 412_000, 418_500, 431_200],
@@ -108,7 +113,7 @@ function writeLedger(sheet: Worksheet, periods: string[], lines: Line[]): void {
     line.forEach((content, col) => content !== null && enter(sheet, index + 1, col, content, col < 3 ? TEXT : MONEY));
   });
   sheet.setFreezePanes(1, 0);
-  setWidths(sheet, [9, 24, 11, ...periods.map(() => 12)]);
+  setWidths(sheet, [9, 24, 13, ...periods.map(() => 12)]);
 }
 
 const setWidths = (sheet: Worksheet, widths: number[]) => widths.forEach((width, col) => sheet.setColumnWidth(col, width));
@@ -120,6 +125,12 @@ interface Account {
   row: number;
 }
 
+/** Upper and lower case don't matter, as in the formulas. */
+function readType(sheet: Worksheet, row: number): string {
+  const type = readText(sheet, row, 2).trim();
+  return ACCOUNT_TYPES.find((known) => known.toLowerCase() === type.toLowerCase()) ?? type;
+}
+
 function readAccounts(workbook: Workbook, sheetName: string): Account[] {
   const sheet = sheetNamed(workbook, sheetName);
   if (!sheet) return [];
@@ -127,10 +138,13 @@ function readAccounts(workbook: Workbook, sheetName: string): Account[] {
   const accounts: Account[] = [];
   for (let row = 1; row < rows; row += 1) {
     const code = readText(sheet, row, 0);
-    if (code) accounts.push({ code, name: readText(sheet, row, 1), type: readText(sheet, row, 2), row });
+    if (code) accounts.push({ code, name: readText(sheet, row, 1), type: readType(sheet, row), row });
   }
   return accounts;
 }
+
+/** An unknown type is shown with the costs. */
+const typeOrder = (type: string) => ACCOUNT_TYPES.findIndex((known) => known === type) + 1 || 2;
 
 const COLUMNS = ["Code", "Account", "Type", "Actual", "Budget", "Variance", "Variance %", "Status", "Comment"];
 const COL = { type: 2, actual: 3, budget: 4, variance: 5, percent: 6, status: 7, comment: 8 };
@@ -164,7 +178,7 @@ function compare(workbook: Workbook): void {
   const known = new Set(actuals.map(({ code }) => code));
   const accounts = [...actuals, ...readAccounts(workbook, BUDGET).filter(({ code }) => !known.has(code))]
     .filter(({ code }, index, all) => all.findIndex((other) => other.code === code) === index)
-    .sort((a, b) => Number(b.type === "Revenue") - Number(a.type === "Revenue"));
+    .sort((a, b) => typeOrder(a.type) - typeOrder(b.type));
 
   const old = sheetNamed(workbook, VARIANCE);
   const comments = new Map(old ? readVariance(old).map(({ code, comment }) => [code, comment]) : []);
@@ -178,7 +192,7 @@ function compare(workbook: Workbook): void {
     [code, name, type].forEach((text, col) => write(sheet, row, col, text, TEXT));
     write(sheet, row, COL.actual, sumAccount(workbook, ACTUALS, `$A${r}`), MONEY);
     write(sheet, row, COL.budget, sumAccount(workbook, BUDGET, `$A${r}`), MONEY);
-    write(sheet, row, COL.variance, `=IF(C${r}="Revenue",D${r}-E${r},E${r}-D${r})`, MONEY);
+    write(sheet, row, COL.variance, `=IF(OR(C${r}="Revenue",C${r}="Other income"),D${r}-E${r},E${r}-D${r})`, MONEY);
     writePercent(sheet, row, PERCENT);
     write(
       sheet,
@@ -194,22 +208,28 @@ function compare(workbook: Workbook): void {
   const last = accounts.length + 1;
   const total = accounts.length + 2;
   const sumOf = (column: string, type: string) => `SUMIFS(${column}$2:${column}$${last},$C$2:$C$${last},"${type}")`;
+  const sum = (type: AccountType) => (column: string) => `=${sumOf(column, type)}`;
+  // Costs above budget are worse, so their variance is added to that of the profit.
+  const less = (column: string) => (column === "F" ? "+" : "-");
   const totals: [string, (column: string) => string][] = [
-    ["Total revenue", (column) => `=${sumOf(column, "Revenue")}`],
-    ["Total costs", (column) => `=${sumOf(column, "Cost")}`],
-    ["Operating profit", (column) => `=${column}${total + 1}-${column}${total + 2}`],
+    ["Total revenue", sum("Revenue")],
+    ["Total costs", sum("Cost")],
+    ["Operating profit", (column) => `=${column}${total + 1}${less(column)}${column}${total + 2}`],
   ];
+  if (accounts.some(({ type }) => isOther(type))) {
+    totals.push(["Other income", sum("Other income")], ["Other costs", sum("Other cost")]);
+    totals.push(["Net profit", (column) => `=${column}${total + 3}+${column}${total + 4}${less(column)}${column}${total + 5}`]);
+  }
   totals.forEach(([label, formula], index) => {
     const row = total + index;
     write(sheet, row, 1, label, bold({}));
     write(sheet, row, COL.actual, formula("D"), bold(MONEY));
     write(sheet, row, COL.budget, formula("E"), bold(MONEY));
-    // Costs above budget are worse, so the profit variance is the sum of the two above it.
-    write(sheet, row, COL.variance, index === 2 ? `=F${total + 1}+F${total + 2}` : formula("F"), bold(MONEY));
+    write(sheet, row, COL.variance, formula("F"), bold(MONEY));
     writePercent(sheet, row, bold(PERCENT));
   });
   sheet.setFreezePanes(1, 2);
-  setWidths(sheet, [9, 24, 11, 13, 13, 13, 11, 10, 62]);
+  setWidths(sheet, [9, 24, 13, 13, 13, 13, 11, 10, 62]);
 }
 
 const writePercent = (sheet: Worksheet, row: number, style: XlsxCellStyleInput) =>
@@ -350,6 +370,9 @@ function checks(workbook: Workbook): Check[] {
   const actuals = readAccounts(workbook, ACTUALS);
   const budgets = readAccounts(workbook, BUDGET);
   const unbudgeted = actuals.find(({ code }) => !budgets.some((budget) => budget.code === code));
+  const untyped = [ACTUALS, BUDGET].flatMap((sheet) =>
+    (sheet === ACTUALS ? actuals : budgets).filter(({ type }) => !ACCOUNT_TYPES.some((known) => known === type)).map((account) => ({ ...account, sheet })),
+  )[0];
   const repeats = [ACTUALS, BUDGET].flatMap((sheet) => {
     const accounts = sheet === ACTUALS ? actuals : budgets;
     const repeat = accounts.find(({ code }, index) => accounts.findIndex((other) => other.code === code) !== index);
@@ -369,6 +392,12 @@ function checks(workbook: Workbook): Check[] {
       passed: !repeats.length,
       detail: repeats[0] ? `${repeats[0].code} is repeated on ${repeats[0].sheet}.` : "All codes are unique.",
       cell: repeats[0] && { sheet: repeats[0].sheet, row: repeats[0].row, col: 0 },
+    },
+    {
+      title: "Every account has a type",
+      passed: !untyped,
+      detail: untyped ? `${untyped.name} is ${untyped.type ? `"${untyped.type}"` : "empty"} on ${untyped.sheet}, so no total includes it. Use ${ACCOUNT_TYPES.join(", ")}.` : "The totals include every account.",
+      cell: untyped && { sheet: untyped.sheet, row: untyped.row, col: 2 },
     },
     {
       // Every period is added up, so a budget for the year would be compared with the actuals of a quarter.
@@ -417,7 +446,7 @@ function profitOf(workbook: Workbook, sheetName: string): number {
   const end = periodsEnd(sheet);
   let profit = 0;
   for (const { row, type } of readAccounts(workbook, sheetName)) {
-    for (let col = 3; col < end; col += 1) profit += (type === "Revenue" ? 1 : -1) * readNumber(sheet, row, col);
+    for (let col = 3; col < end; col += 1) profit += (isIncome(type) ? 1 : -1) * readNumber(sheet, row, col);
   }
   return profit;
 }

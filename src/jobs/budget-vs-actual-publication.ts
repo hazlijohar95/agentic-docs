@@ -56,7 +56,8 @@ export function publishBudgetVsActual(report: Report): Publication {
     {
       type: "figures",
       title: { figure: "fig_headline" },
-      items: keys.map(({ label, actual, distance }) => ({ label, value: { figure: actual }, note: { figure: distance } })),
+      // The slide has room for four. The memo has them all.
+      items: keys.filter(({ label }) => !label.startsWith("Other ")).map(({ label, actual, distance }) => ({ label, value: { figure: actual }, note: { figure: distance } })),
     },
     { type: "chart", title: "Variance by account", figure: "fig_variances", note: { figure: "fig_variances_note" } },
     { type: "table", title: "Marked variances", figure: "fig_marked_top", widths: [0.18, 0.11, 0.11, 0.11, 0.49] },
