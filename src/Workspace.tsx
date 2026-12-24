@@ -3,15 +3,16 @@ import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useCallback, 
 import { type Action, AskBox } from "./AskBox.tsx";
 import { AssistantPanel, type Proposal } from "./AssistantPanel.tsx";
 import { DocumentPane, type Extracting } from "./DocumentPane.tsx";
-import type { CellRef, Command, Job } from "./jobs/job.ts";
+import type { CellRef, Command, Job, Publication } from "./jobs/job.ts";
 import { extractTables } from "./lib/api.ts";
 import { openDocument, type SourceDocument } from "./lib/document.ts";
+import type { OutputKind } from "./lib/kinds.ts";
 import { type ReviewCell, type ReviewColumn, type ReviewTable, reviewTable } from "./lib/review.ts";
 import { cellKey, countOverwritten, fitColumns, holdsInserted, insertTable, parseCellKey, type SourcedCells, toA1 } from "./lib/sheet.ts";
 import { address, applyEdit, type Difference, type Edit, previewEdit, readValue, setContent, sheetNamed } from "./lib/workbook.ts";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { SourceStrip } from "./SourceStrip.tsx";
-import { type SaveState, useSaving } from "./useSaving.ts";
+import { SAVE_LABELS, useSaving } from "./useSaving.ts";
 import { ChecksView } from "./views/ChecksView.tsx";
 import { InputsView } from "./views/InputsView.tsx";
 import { ReportView } from "./views/ReportView.tsx";
@@ -45,8 +46,6 @@ const VIEWS: { id: View; title: string; detail: string; words: string[] }[] = [
   { id: "checks", title: "Checks", detail: "See what still needs attention.", words: ["errors", "review", "checklist", "validate", "problems"] },
 ];
 
-const SAVE_LABELS: Record<SaveState, string> = { untouched: "", saving: "Saving", saved: "Saved in this browser", failed: "Not saved" };
-
 interface Review {
   documentId: string;
   tables: ReviewTable[];
@@ -70,7 +69,9 @@ interface Props {
   /** Documents dropped on the page. */
   incoming: File[];
   visible: boolean;
-  onOpenWorkbook: () => void;
+  onOpenFile: () => void;
+  /** Makes a document or slides about the workbook saved under this id. */
+  onPublish: (kind: OutputKind, publication: Publication, id: string) => void;
   /** Saves now and tells whether every change is safe. */
   saveRef: RefObject<(() => Promise<boolean>) | null>;
   onSplit: (id: string) => void;
@@ -89,7 +90,8 @@ export function Workspace({
   initialSourcedCells,
   incoming,
   visible,
-  onOpenWorkbook,
+  onOpenFile,
+  onPublish,
   saveRef,
   onSplit,
 }: Props) {
@@ -116,15 +118,17 @@ export function Workspace({
   useEffect(() => subscribeToRevision(() => setRevision((current) => current + 1)), [subscribeToRevision]);
 
   const touched = controller.canUndo || controller.canRedo || warned || documents !== initialDocuments || sourcedCells !== initialSourcedCells;
-  const { state: saveState, save } = useSaving({
+  const { state: saveState, save, keep } = useSaving({
     id,
     savedAt,
     touched,
     version: useMemo(() => ({}), [revision, documents, sourcedCells, warned]),
-    contents: async () => {
+    contents: async (id) => {
       const bytes = await controller.getXlsxBytes();
       if (!bytes) throw new Error("The workbook is still loading.");
       return {
+        kind: "workbook",
+        id,
         fileName,
         file: new Blob([new Uint8Array(bytes)]),
         sheet: activeSheet?.name ?? null,
@@ -166,6 +170,12 @@ export function Workspace({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
+  }, [visible]);
+
+  // The grid takes keys from the whole page until something outside it is pressed. Left hidden like that, it would act on
+  // keys meant for a document or slides, and Delete would empty a cell nobody sees.
+  useEffect(() => {
+    if (!visible) document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   }, [visible]);
 
   // The cell can only be selected once its sheet is the active one.
@@ -218,6 +228,15 @@ export function Workspace({
       await change(command.edit, command.sheet);
       setProposal(null);
       setView("sheet");
+    });
+
+  const publish = (kind: OutputKind) =>
+    attempt(async () => {
+      if (!job || !state?.report) return;
+      // The new file finds its figures again through the saved workbook.
+      const id = await keep();
+      if (!id) throw new Error("The workbook could not be saved, so nothing can be linked to it.");
+      onPublish(kind, job.publish(state.report), id);
     });
 
   const activeDocument = documents.find((document) => document.id === shownPage?.documentId) ?? null;
@@ -345,9 +364,16 @@ export function Workspace({
   };
 
   const views = VIEWS.filter(({ id }) => id === "sheet" || job);
+  const unpublished = state?.report ? null : "The report is empty. Compare the actuals with the budget first.";
   const actions: Action[] = [
     ...(job?.commands ?? []).map((command) => ({ ...command, blocked: state?.blocked.get(command) ?? null, run: () => void propose(command) })),
     ...views.filter(({ id }) => id !== view).map((item) => ({ ...item, title: `Go to ${item.title.toLowerCase()}`, blocked: null, run: () => setView(item.id) })),
+    ...(job
+      ? [
+          { id: "memo", title: "Write a memo", detail: "A Word document with the figures of the report.", words: ["word", "docx", "letter", "summary", "document"], blocked: unpublished, run: () => void publish("document") },
+          { id: "slides", title: "Make slides", detail: "PowerPoint slides with the figures of the report.", words: ["powerpoint", "pptx", "deck", "presentation", "board"], blocked: unpublished, run: () => void publish("slides") },
+        ]
+      : []),
     {
       id: "document",
       title: "Add figures from a document",
@@ -357,7 +383,7 @@ export function Workspace({
       run: () => setPanel("documents"),
     },
     { id: "add-sheet", title: "Add a sheet", detail: "Adds an empty sheet to this workbook.", words: ["new", "tab"], blocked: null, run: () => { setView("sheet"); controller.addSheet(); } },
-    { id: "open", title: "Open a workbook", detail: "Replaces the one that is open.", words: ["file", "import", "excel", "xlsx", "upload"], blocked: null, run: onOpenWorkbook },
+    { id: "open", title: "Open a file", detail: "A workbook, a Word document or slides.", words: ["workbook", "import", "excel", "xlsx", "docx", "pptx", "upload"], blocked: null, run: onOpenFile },
     { id: "download", title: "Download as Excel", detail: "Gives you an .xlsx file with the formulas.", words: ["export", "save", "xlsx"], blocked: controller.canExport ? null : "The workbook is still loading.", run: () => void controller.exportXlsx() },
   ];
 
@@ -490,7 +516,7 @@ export function Workspace({
           {/* The other views lie over the sheet, which stays mounted so that it keeps its scroll position. */}
           {state && view !== "sheet" && (
             <div className="view">
-              {view === "report" && <ReportView report={state.report} onSelect={showCell} />}
+              {view === "report" && <ReportView report={state.report} onSelect={showCell} onPublish={(kind) => void publish(kind)} />}
               {view === "inputs" && (
                 <InputsView
                   fields={state.inputs}

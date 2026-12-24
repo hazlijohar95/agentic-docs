@@ -1,6 +1,7 @@
 import type { XlsxCellStyleInput } from "@extend-ai/react-xlsx";
 import { address, extent, readNumber, readText, sheetNamed, type Workbook, type Worksheet, write } from "../lib/workbook.ts";
-import type { Check, Command, Figure, Job } from "./job.ts";
+import type { Check, Command, Comparison, Job } from "./job.ts";
+import { publishBudgetVsActual } from "./budget-vs-actual-publication.ts";
 
 const INPUTS = "Inputs";
 const ACTUALS = "Actuals";
@@ -186,7 +187,7 @@ function compare(workbook: Workbook): void {
 const writePercent = (sheet: Worksheet, row: number, style: XlsxCellStyleInput) =>
   write(sheet, row, COL.percent, `=IF(E${row + 1}=0,"",F${row + 1}/ABS(E${row + 1}))`, style);
 
-interface VarianceLine extends Figure {
+interface VarianceLine extends Comparison {
   code: string;
   type: string;
   status: string;
@@ -194,7 +195,7 @@ interface VarianceLine extends Figure {
   row: number;
 }
 
-const readFigure = (sheet: Worksheet, row: number): Figure => ({
+const readFigure = (sheet: Worksheet, row: number): Comparison => ({
   label: readText(sheet, row, 1),
   actual: readNumber(sheet, row, COL.actual),
   budget: readNumber(sheet, row, COL.budget),
@@ -213,9 +214,9 @@ function readVariance(sheet: Worksheet): VarianceLine[] {
   return lines;
 }
 
-function readTotals(sheet: Worksheet): Figure[] {
+function readTotals(sheet: Worksheet): Comparison[] {
   const [rows] = extent(sheet);
-  const totals: Figure[] = [];
+  const totals: Comparison[] = [];
   for (let row = 1; row < rows; row += 1) if (!readText(sheet, row, 0) && readText(sheet, row, 1)) totals.push(readFigure(sheet, row));
   return totals;
 }
@@ -395,4 +396,5 @@ export const budgetVsActual: Job = {
       })),
     };
   },
+  publish: publishBudgetVsActual,
 };

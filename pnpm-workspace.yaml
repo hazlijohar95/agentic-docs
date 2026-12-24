@@ -1,0 +1,2 @@
+patchedDependencies:
+  '@extend-ai/react-docx@0.16.0': patches/@extend-ai__react-docx@0.16.0.patch

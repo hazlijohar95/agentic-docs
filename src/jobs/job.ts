@@ -1,4 +1,7 @@
 import type { Edit, Workbook } from "../lib/workbook.ts";
+import type { Block } from "../office/document.ts";
+import type { Figures } from "../office/figures.ts";
+import type { Slide } from "../office/slides.ts";
 
 export interface CellRef {
   sheet: string;
@@ -36,7 +39,7 @@ export interface Check {
   cell?: CellRef;
 }
 
-export interface Figure {
+export interface Comparison {
   label: string;
   actual: number;
   budget: number;
@@ -48,8 +51,15 @@ export interface Report {
   company: string;
   period: string;
   currency: string;
-  totals: Figure[];
-  lines: (Figure & { flagged: boolean; comment: string; cell: CellRef })[];
+  totals: Comparison[];
+  lines: (Comparison & { flagged: boolean; comment: string; cell: CellRef })[];
+}
+
+/** The result of a job as a Word document and as slides. Both take their figures from the same list, by key. */
+export interface Publication {
+  figures: Figures;
+  document: { fileName: string; blocks: Block[] };
+  slides: { fileName: string; slides: Slide[] };
 }
 
 /** A finance job: a starting workbook and what can be done with it. The screen is the same for every job. */
@@ -67,4 +77,6 @@ export interface Job {
   checks: (workbook: Workbook) => Check[];
   /** Null until the workbook has what the report needs. */
   report: (workbook: Workbook) => Report | null;
+  /** What to write about the report. The figures in a document or on slides are refreshed from this later. */
+  publish: (report: Report) => Publication;
 }

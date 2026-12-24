@@ -133,6 +133,42 @@ main[data-panel="documents"] { grid-template-columns: minmax(0, 3fr) minmax(320p
 .planned li { display: grid; grid-template-columns: 200px 1fr; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
 .planned strong { font-weight: 600; }
 
+/* Documents and slides */
+.screen { position: absolute; inset: 0; z-index: 20; background: var(--ground); }
+a.button { color: inherit; text-decoration: none; }
+.button[aria-pressed="true"] { background: #e3ede8; border-color: var(--accent); }
+.output { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.output-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.output-tools-gap { width: 12px; }
+.output select, .notice select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font: inherit; }
+.mark-B { font-weight: 700; }
+.mark-I { font-style: italic; }
+.mark-U { text-decoration: underline; }
+.output-page { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px; }
+.output-slides { position: relative; flex: 1; min-height: 0; }
+.output-slides .rpv-root { --rpv-ink: var(--ink); --rpv-paper: var(--ground); --rpv-panel: var(--surface); --rpv-rule: var(--line); --rpv-accent: var(--accent); height: 100%; border: 0; }
+.output-slides .rpv-workspace { height: 100%; }
+/* The viewer draws its previews 144 pixels wide. This leaves room for them, their border and the slide number. */
+.output-slides .rpv-filmstrip { box-sizing: content-box; width: 170px; flex-basis: 170px; }
+.notice-figures { align-items: start; }
+.notice-figures details { flex: 1; min-width: 0; }
+.notice-figures summary { padding: 5px 0; cursor: pointer; }
+.figure-changes { max-height: 38vh; margin-top: 6px; overflow: auto; border-radius: 8px; background: var(--surface); }
+.figure-changes li { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 8px 12px; }
+.figure-changes li + li { border-top: 1px solid var(--line); }
+.figure-changes del { color: var(--muted); }
+.figure-changes ins { font-weight: 600; text-decoration: none; }
+.figure-row { display: block; }
+.object-controls { position: absolute; z-index: 10000; border: 1px solid var(--accent); pointer-events: none; }
+.object-edge { position: absolute; pointer-events: auto; cursor: move; touch-action: none; }
+.object-edge.is-top, .object-edge.is-bottom { left: 0; right: 0; height: 8px; }
+.object-edge.is-left, .object-edge.is-right { top: 0; bottom: 0; width: 8px; }
+.object-edge.is-top { top: -4px; }
+.object-edge.is-bottom { bottom: -4px; }
+.object-edge.is-left { left: -4px; }
+.object-edge.is-right { right: -4px; }
+.object-handle { position: absolute; width: 9px; height: 9px; padding: 0; border: 1px solid var(--accent); background: #fff; transform: translate(-50%, -50%); pointer-events: auto; touch-action: none; }
+
 /* Assistant */
 .assistant { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 16px; background: var(--ground); border-left: 1px solid var(--line); }
 .assistant .link { align-self: start; }
@@ -163,6 +199,7 @@ kbd { margin-left: 6px; font: inherit; font-size: 12px; }
 /* Report */
 .report { display: flex; flex-direction: column; gap: 28px; }
 .view h2 { font-size: 22px; }
+.report-actions { display: flex; gap: 8px; margin-top: 12px; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .figure { display: flex; flex-direction: column; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
 .figure strong { color: var(--ink); font-size: 26px; font-weight: 650; }

@@ -1,26 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type SavedWorkbook, saveWorkbook } from "./lib/saved.ts";
+import { type FileToSave, saveFile } from "./lib/saved.ts";
 
 const PAUSE = 1000;
 
 export type SaveState = "untouched" | "saving" | "saved" | "failed";
-type Contents = Omit<SavedWorkbook, "id" | "savedAt">;
+
+export const SAVE_LABELS: Record<SaveState, string> = { untouched: "", saving: "Saving", saved: "Saved in this browser", failed: "Not saved" };
 
 interface Options {
   id: string;
-  /** When the workbook was last saved, or null if it never was. */
+  /** When the file was last saved, or null if it never was. */
   savedAt: number | null;
   /** False until the person changes something, so that only looking at a file doesn't store it. */
   touched: boolean;
   /** A new value for every change that has to be saved. */
   version: unknown;
-  contents: () => Promise<Contents>;
-  /** Another tab changed the workbook, so this one now has its own id. */
+  /** Receives the id to save under. */
+  contents: (id: string) => Promise<FileToSave>;
+  /** Another tab changed the file, so this one now has its own id. */
   onSplit: (id: string) => void;
 }
 
-/** Saves the workbook in this browser shortly after each change. `save` does it now and tells whether all is safe. */
-export function useSaving({ id, savedAt, touched, version, contents, onSplit }: Options): { state: SaveState; save: () => Promise<boolean> } {
+/**
+ * Saves a file in this browser shortly after each change. `save` does it now and tells whether all is safe; with
+ * `always` also when no change was seen. `keep` makes sure the file is stored and returns its id, or null if that failed.
+ */
+export function useSaving({ id, savedAt, touched, version, contents, onSplit }: Options): { state: SaveState; save: (always?: boolean) => Promise<boolean>; keep: () => Promise<string | null> } {
   const [state, setState] = useState<SaveState>(savedAt === null ? "untouched" : "saved");
   const stored = useRef({ id, savedAt });
   const pending = useRef(false);
@@ -28,20 +33,22 @@ export function useSaving({ id, savedAt, touched, version, contents, onSplit }: 
   const latest = useRef({ contents, onSplit });
   latest.current = { contents, onSplit };
 
-  const save = useCallback(() => {
-    const write = async () => {
+  const save = useCallback((always = false) => {
+    if (always) pending.current = true;
+    const write = async (): Promise<boolean> => {
       if (!pending.current) return true;
       pending.current = false;
       try {
-        const saved = await saveWorkbook({ ...(await latest.current.contents()), id: stored.current.id }, stored.current.savedAt);
+        const saved = await saveFile(await latest.current.contents(stored.current.id), stored.current.savedAt);
         const split = saved.id !== stored.current.id;
         stored.current = saved;
         if (split) latest.current.onSplit(saved.id);
-        // A change made meanwhile has its own save coming.
-        if (!pending.current) setState("saved");
-        return !pending.current;
+        // A change made meanwhile isn't in what was just saved.
+        if (pending.current) return write();
+        setState("saved");
+        return true;
       } catch (cause) {
-        console.error("The workbook could not be saved.", cause);
+        console.error("The file could not be saved.", cause);
         pending.current = true;
         setState("failed");
         return false;
@@ -77,5 +84,7 @@ export function useSaving({ id, savedAt, touched, version, contents, onSplit }: 
     };
   }, [save]);
 
-  return { state, save };
+  const keep = useCallback(async () => ((await save(stored.current.savedAt === null)) ? stored.current.id : null), [save]);
+
+  return { state, save, keep };
 }

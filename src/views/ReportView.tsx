@@ -1,10 +1,14 @@
-import type { CellRef, Figure, Report } from "../jobs/job.ts";
+import type { CellRef, Report } from "../jobs/job.ts";
+import type { OutputKind } from "../lib/kinds.ts";
+import { distance, money, signed } from "../lib/format.ts";
 
-const money = (value: number) => Math.round(value).toLocaleString("en-US");
-const signed = (value: number) => `${value > 0 ? "+" : ""}${money(value)}`;
-const percentOf = ({ variance, budget }: Figure) => (budget ? `${((variance / Math.abs(budget)) * 100).toFixed(1)}%` : "no budget");
+interface Props {
+  report: Report | null;
+  onSelect: (cell: CellRef) => void;
+  onPublish: (kind: OutputKind) => void;
+}
 
-export function ReportView({ report, onSelect }: { report: Report | null; onSelect: (cell: CellRef) => void }) {
+export function ReportView({ report, onSelect, onPublish }: Props) {
   if (!report) return <p className="view-empty">The report appears once the actuals are compared with the budget. Start with the suggestion on the right.</p>;
 
   const lines = [...report.lines].sort((a, b) => a.variance - b.variance);
@@ -17,15 +21,21 @@ export function ReportView({ report, onSelect }: { report: Report | null; onSele
         <p className="muted">
           {report.company}, {report.period}. Amounts in {report.currency}.
         </p>
+        <div className="report-actions">
+          <button type="button" className="button" onClick={() => onPublish("document")}>
+            Write a memo
+          </button>
+          <button type="button" className="button" onClick={() => onPublish("slides")}>
+            Make slides
+          </button>
+        </div>
       </header>
       <div className="figures">
         {report.totals.map((figure) => (
           <div key={figure.label} className="figure">
             <span>{figure.label}</span>
             <strong>{money(figure.actual)}</strong>
-            <span>
-              {money(Math.abs(figure.variance))} {figure.variance < 0 ? "worse" : "better"} than budget ({percentOf(figure)})
-            </span>
+            <span>{distance(figure)}</span>
           </div>
         ))}
       </div>

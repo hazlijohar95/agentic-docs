@@ -1,0 +1,65 @@
+diff --git a/dist/index.js b/dist/index.js
+index 98242ae21c22450045cc5133d3594b4db567c358..9ff367834b61ae3acfd21b2fdc2bd234c57f4ee7 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -37006,6 +37006,42 @@ function reResolveEmptyParagraphMarkAfterStyleChange(paragraph, paragraphRunStyl
+   paragraph.sourceParagraphMarkStyle = baseline;
+   paragraph.paragraphMarkStyle = next;
+ }
++function carryStyleOver(target, previous, next, keys) {
++  const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
++  for (const key of keys) {
++    const value = target[key];
++    if (value !== void 0 && value !== null && !same(value, previous?.[key])) continue;
++    if (next?.[key] === void 0) delete target[key];
++    else target[key] = structuredClone(next[key]);
++  }
++}
++// The model holds resolved formatting, so a new style has to replace what came from the old one. Direct formatting stays.
++function restyleParagraph(paragraph, previous, next) {
++  carryStyleOver(paragraph.style, previous, next, [
++    "numbering",
++    "backgroundColor",
++    "borders",
++    "tabStops",
++    "contextualSpacing",
++    "keepNext",
++    "keepLines",
++    "widowControl",
++    "pageBreakBefore"
++  ]);
++  // These can also hold document defaults, which the old style doesn't list and the new one overrides.
++  for (const group of ["spacing", "indent"]) {
++    const [before, after] = [previous?.[group], next?.[group]];
++    const merged = { ...paragraph.style[group] };
++    carryStyleOver(merged, { ...merged, ...before }, after, /* @__PURE__ */ new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]));
++    paragraph.style[group] = Object.keys(merged).length ? merged : void 0;
++  }
++  const runKeys = /* @__PURE__ */ new Set([...Object.keys(previous?.runStyle ?? {}), ...Object.keys(next?.runStyle ?? {})]);
++  for (const child of paragraph.children) {
++    if (child.type !== "text") continue;
++    child.style = { ...child.style };
++    carryStyleOver(child.style, previous?.runStyle, next?.runStyle, runKeys);
++  }
++}
+ function applyFollowingParagraphStyle(paragraph, metadata) {
+   const style = paragraph.style;
+   const styles2 = metadata.paragraphStyles;
+@@ -42327,6 +42363,9 @@ function useDocxEditor(options = {}) {
+         normalizeTextRange(textRangeSnapshot).start.location
+       ) : cloneEditorSelection(selectionRef.current);
+       applyToSelectedParagraphNode((paragraph) => {
++        const definitions = modelRef.current.metadata.paragraphStyles;
++        const previousStyleId = paragraph.style?.styleId ?? fallbackStyleId;
++        const previousDefinition = definitions.find((definition) => definition.id === previousStyleId);
+         paragraph.style = {
+           ...paragraph.style ?? {},
+           ...paragraphTextAlignmentAfterStyleChange(
+@@ -42339,6 +42378,7 @@ function useDocxEditor(options = {}) {
+           styleId: nextStyleId,
+           styleName: styleDefinition?.name ?? nextStyleId
+         };
++        restyleParagraph(paragraph, previousDefinition, definitions.find((definition) => definition.id === nextStyleId));
+         reResolveEmptyParagraphMarkAfterStyleChange(
+           paragraph,
+           modelRef.current.metadata.paragraphStyles.find(

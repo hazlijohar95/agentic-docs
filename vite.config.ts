@@ -34,10 +34,10 @@ function pdfjsAssets(): Plugin {
 export default defineConfig({
   plugins: [react(), api(), pdfjsAssets()],
   server: { host: "127.0.0.1", port: 5180, strictPort: true },
-  // The spreadsheet package resolves its worker and WASM relative to its own files.
+  // These packages find their workers and WASM relative to their own files.
   optimizeDeps: {
-    exclude: ["@extend-ai/react-xlsx", "@extend-ai/react-xlsx/vanilla", "@extend-ai/react-xlsx/internal"],
-    include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime"],
+    exclude: ["@extend-ai/react-xlsx", "@extend-ai/react-xlsx/vanilla", "@extend-ai/react-xlsx/internal", "@extend-ai/react-docx", "@extend-ai/react-pptx"],
+    include: ["react", "react-dom", "react-dom/client", "react-dom/server", "react/jsx-runtime", "@extend-ai/react-docx > utif"],
   },
   worker: { format: "es" },
 });

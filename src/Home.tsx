@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { jobs, plannedJobs } from "./jobs/index.ts";
 import type { Job } from "./jobs/job.ts";
-import { deleteWorkbook, listWorkbooks, type SavedWorkbook } from "./lib/saved.ts";
+import { addressOf, KINDS, type OutputKind } from "./lib/kinds.ts";
+import { deleteFile, listFiles, type SavedFile } from "./lib/saved.ts";
 
 const MOST_RECENT = 5;
 const savedOn = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -12,20 +13,21 @@ interface Props {
   onStart: (job: Job) => void;
   onBlank: () => void;
   onDocument: () => void;
-  onOpenWorkbook: () => void;
+  onBlankOutput: (kind: OutputKind) => void;
+  onOpenFile: () => void;
 }
 
-export function Home({ open, onStart, onBlank, onDocument, onOpenWorkbook }: Props) {
-  const [saved, setSaved] = useState<SavedWorkbook[]>([]);
+export function Home({ open, onStart, onBlank, onDocument, onBlankOutput, onOpenFile }: Props) {
+  const [saved, setSaved] = useState<SavedFile[]>([]);
   const [showAll, setShowAll] = useState(false);
   // Without storage there is nothing to list. The workspace says so when a save fails.
-  const refresh = () => listWorkbooks().then(setSaved, () => setSaved([]));
+  const refresh = () => listFiles().then(setSaved, () => setSaved([]));
   useEffect(() => void refresh(), []);
 
   const others = saved.filter(({ id }) => id !== open?.id);
-  const remove = async ({ id, fileName }: SavedWorkbook) => {
+  const remove = async ({ id, fileName }: SavedFile) => {
     if (!window.confirm(`Delete ${fileName} from this browser? This can't be undone.`)) return;
-    await deleteWorkbook(id).catch(() => undefined);
+    await deleteFile(id).catch(() => undefined);
     await refresh();
   };
 
@@ -35,7 +37,7 @@ export function Home({ open, onStart, onBlank, onDocument, onOpenWorkbook }: Pro
         <p className="brand">Agentic Docs</p>
         <h1>What are you working on?</h1>
         {open && (
-          <a className="continue" href={`#workbook/${open.id}`}>
+          <a className="continue" href={addressOf("workbook", open.id)}>
             <span>Continue</span>
             <strong>{open.fileName}</strong>
           </a>
@@ -59,11 +61,12 @@ export function Home({ open, onStart, onBlank, onDocument, onOpenWorkbook }: Pro
           <>
             <h2>Saved in this browser</h2>
             <ul className="saved">
-              {(showAll ? others : others.slice(0, MOST_RECENT)).map((workbook) => (
-                <li key={workbook.id}>
-                  <a href={`#workbook/${workbook.id}`}>{workbook.fileName}</a>
-                  <span>{savedOn.format(workbook.savedAt)}</span>
-                  <button type="button" className="button" aria-label={`Delete ${workbook.fileName}`} onClick={() => void remove(workbook)}>
+              {(showAll ? others : others.slice(0, MOST_RECENT)).map((file) => (
+                <li key={file.id}>
+                  <a href={addressOf(file.kind, file.id)}>{file.fileName}</a>
+                  <span>{KINDS[file.kind].title}</span>
+                  <span>{savedOn.format(file.savedAt)}</span>
+                  <button type="button" className="button" aria-label={`Delete ${file.fileName}`} onClick={() => void remove(file)}>
                     Delete
                   </button>
                 </li>
@@ -77,19 +80,19 @@ export function Home({ open, onStart, onBlank, onDocument, onOpenWorkbook }: Pro
           </>
         )}
 
-        <h2>Start from a file</h2>
+        <h2>Start with a file</h2>
         <div className="starts">
-          <button type="button" className="button" onClick={onOpenWorkbook}>
-            Open a workbook
+          <button type="button" className="button" onClick={onOpenFile}>
+            Open a file
           </button>
           <button type="button" className="button" onClick={onBlank}>
             Blank workbook
           </button>
-          <button type="button" className="button" disabled>
-            Document (planned)
+          <button type="button" className="button" onClick={() => onBlankOutput("document")}>
+            Blank document
           </button>
-          <button type="button" className="button" disabled>
-            Slides (planned)
+          <button type="button" className="button" onClick={() => onBlankOutput("slides")}>
+            Blank slides
           </button>
         </div>
 

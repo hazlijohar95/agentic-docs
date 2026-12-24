@@ -1,15 +1,15 @@
 import { initWasm } from "@extend-ai/react-xlsx";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Home } from "./Home.tsx";
 import { jobs } from "./jobs/index.ts";
-import type { Job } from "./jobs/job.ts";
+import type { Job, Publication } from "./jobs/job.ts";
 import { readDocument, type SourceDocument } from "./lib/document.ts";
-import { loadWorkbook } from "./lib/saved.ts";
+import { addressOf, createOutput, type FileKind, fetchBlank, KINDS, kindOf, type OutputKind, parseAddress } from "./lib/kinds.ts";
+import { loadOutput, loadWorkbook } from "./lib/saved.ts";
 import type { SourcedCells } from "./lib/sheet.ts";
 import { applyEdit, type Difference, findDifferences } from "./lib/workbook.ts";
+import { OutputScreen } from "./outputs/OutputScreen.tsx";
 import { type Panel, Workspace } from "./Workspace.tsx";
-
-const isWorkbook = (file: File) => /\.(xlsx|xlsm|xls)$/i.test(file.name);
 
 interface Project {
   /** Changes with every opened workbook. The id can change while one is open, when another tab saved it too. */
@@ -26,72 +26,121 @@ interface Project {
   sourcedCells: SourcedCells;
 }
 
-const NEW = { savedAt: null, firstSheet: null, differences: [], documents: [], sourcedCells: new Map() };
-const ADDRESS = "#workbook/";
+/** The open document or slides. Leaving it closes it, because it is saved and opens again quickly. */
+interface Output {
+  key: number;
+  kind: OutputKind;
+  id: string;
+  savedAt: number | null;
+  file: Uint8Array;
+  fileName: string;
+  source: string | null;
+}
 
-/** Holds the open workbook and switches between it and the home page. Workbooks are saved in this browser, nowhere else. */
+const NEW = { savedAt: null, firstSheet: null, differences: [], documents: [], sourcedCells: new Map() };
+
+/** Holds the open files and switches between them and the home page. Files are saved in this browser, nowhere else. */
 export function App() {
   const [project, setProject] = useState<Project | null>(null);
+  const [output, setOutput] = useState<Output | null>(null);
   const [incoming, setIncoming] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [hash, setHash] = useState(location.hash);
   const save = useRef<(() => Promise<boolean>) | null>(null);
+  const saveOutput = useRef<(() => Promise<boolean>) | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const follow = () => setHash(location.hash);
+    // Both are saved before moving on: an open document closes, and it may compare its figures with the open workbook.
+    let current = location.hash;
+    const follow = async () => {
+      if (location.hash === current) return;
+      const [, outputSaved = true] = await Promise.all([save.current?.(), saveOutput.current?.()]);
+      if (!outputSaved && !window.confirm("Leave this file? The latest changes could not be saved and will be lost.")) return history.back();
+      current = location.hash;
+      setHash(current);
+      setOutput((output) => (output && addressOf(output.kind, output.id) === current ? output : null));
+    };
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);
 
-  const wanted = hash.startsWith(ADDRESS) ? hash.slice(ADDRESS.length) : null;
-  const showWorkspace = !!project && project.id === wanted;
+  const wanted = useMemo(() => parseAddress(hash), [hash]);
+  const showWorkspace = wanted?.kind === "workbook" && project?.id === wanted.id;
+  const showOutput = !!output && wanted?.kind === output.kind && wanted.id === output.id;
 
-  const open = async (load: () => Promise<Omit<Project, "key">>): Promise<boolean> => {
-    if (save.current && !(await save.current()) && !window.confirm("Open another workbook? The latest changes to this one could not be saved and will be lost.")) return false;
+  const attempt = async (work: () => Promise<{ kind: FileKind; id: string }>): Promise<boolean> => {
     setError(null);
     try {
-      const next = await load();
-      setIncoming([]);
-      setProject((current) => ({ ...next, key: (current?.key ?? 0) + 1 }));
-      location.hash = ADDRESS + next.id;
+      const { kind, id } = await work();
+      location.hash = addressOf(kind, id);
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The workbook could not be opened.");
+      setError(cause instanceof Error ? cause.message : "The file could not be opened.");
       return false;
     }
   };
 
-  // Reloading, going back or following a link asks for a workbook by its address.
+  const openOutput = (load: () => Promise<Omit<Output, "key">>) =>
+    attempt(async () => {
+      const next = await load();
+      setOutput((current) => ({ ...next, key: (current?.key ?? 0) + 1 }));
+      return next;
+    });
+
+  const open = async (load: () => Promise<Omit<Project, "key">>): Promise<boolean> => {
+    if (save.current && !(await save.current()) && !window.confirm("Open another workbook? The latest changes to this one could not be saved and will be lost.")) return false;
+    return attempt(async () => {
+      const next = await load();
+      setIncoming([]);
+      setProject((current) => ({ ...next, key: (current?.key ?? 0) + 1 }));
+      return { kind: "workbook", id: next.id };
+    });
+  };
+
+  // Reloading, going back or following a link asks for a file by its address.
   useEffect(() => {
-    if (!wanted || wanted === project?.id) return;
-    void open(async () => {
-      const { file, sheet, documents, sourcedCells, ...saved } = await loadWorkbook(wanted);
+    if (!wanted || showWorkspace || showOutput) return;
+    void (wanted.kind === "workbook" ? openSavedWorkbook(wanted.id) : openSavedOutput(wanted.id)).then((opened) => {
+      if (!opened) location.hash = "";
+    });
+    // Only the address asks for a file. Opening one another way sets the address afterwards.
+  }, [wanted]);
+
+  const openSavedOutput = (id: string) =>
+    openOutput(async () => {
+      const { file, ...saved } = await loadOutput(id);
+      return { ...saved, file: new Uint8Array(await file.arrayBuffer()) };
+    });
+
+  const openSavedWorkbook = (id: string) =>
+    open(async () => {
+      const { file, sheet, documents, sourcedCells, ...saved } = await loadWorkbook(id);
       const bytes = await file.arrayBuffer();
       const { job } = await inspectFile(bytes);
       const panel = documents.length ? "documents" : "assistant";
       return { ...saved, file: bytes, job, firstSheet: sheet, panel, documents: await Promise.all(documents.map(readDocument)), sourcedCells: new Map(sourcedCells) };
-    }).then((opened) => {
-      if (!opened) location.hash = "";
     });
-    // Only the address asks for a workbook. Opening one another way sets the address afterwards.
-  }, [wanted]);
 
-  const split = (id: string) => {
-    if (showWorkspace) {
-      history.replaceState(null, "", ADDRESS + id);
+  const split = (kind: FileKind, before: string, id: string) => {
+    if (location.hash === addressOf(kind, before)) {
+      history.replaceState(null, "", addressOf(kind, id));
       setHash(location.hash);
     }
-    setProject((current) => current && { ...current, id });
-    setError("Another tab changed this workbook too. Your version is now saved as a separate workbook.");
+    if (kind === "workbook") setProject((current) => current && { ...current, id });
+    else setOutput((current) => current && { ...current, id });
+    setError("Another tab changed this file too. Your version is now saved as a separate file.");
   };
 
-  const startBlank = (panel: Panel) => open(async () => ({ ...NEW, id: crypto.randomUUID(), file: await fetchBlank(), fileName: "Untitled.xlsx", job: null, panel }));
+  const newOutput = (kind: OutputKind, publication: Publication | null, source: string | null) =>
+    openOutput(async () => ({ ...(await createOutput(kind, publication)), kind, id: crypto.randomUUID(), savedAt: null, source }));
+
+  const startBlank = (panel: Panel) => open(async () => ({ ...NEW, id: crypto.randomUUID(), file: toArrayBuffer(await fetchBlank("workbook")), fileName: "Untitled.xlsx", job: null, panel }));
 
   const startJob = (job: Job) =>
     open(async () => {
-      const bytes = applyEdit(await initWasm(), new Uint8Array(await fetchBlank()), job.create);
+      const bytes = applyEdit(await initWasm(), await fetchBlank("workbook"), job.create);
       return { ...NEW, id: crypto.randomUUID(), file: toArrayBuffer(bytes), fileName: job.fileName, job, firstSheet: job.firstSheet, panel: "assistant" };
     });
 
@@ -102,14 +151,19 @@ export function App() {
     });
 
   const openFiles = async (files: File[]) => {
-    const workbook = files.find(isWorkbook);
-    const sources = files.filter((file) => !isWorkbook(file));
+    const workbook = files.find(({ name }) => kindOf(name) === "workbook");
+    const written = files.find(({ name }) => kindOf(name) === "document" || kindOf(name) === "slides");
+    const sources = files.filter(({ name }) => !kindOf(name));
     if (workbook) {
       if (!(await openWorkbook(workbook))) return;
     } else if (sources.length && !project) {
       if (!(await startBlank("documents"))) return;
-    } else if (sources.length && project) location.hash = ADDRESS + project.id;
+    } else if (sources.length && project) location.hash = addressOf("workbook", project.id);
     if (sources.length) setIncoming(sources);
+    const kind = written && kindOf(written.name);
+    if (!written || !kind || kind === "workbook") return;
+    if (saveOutput.current && !(await saveOutput.current())) return setError("The open file could not be saved. Download it before opening another.");
+    await openOutput(async () => ({ kind, id: crypto.randomUUID(), savedAt: null, file: new Uint8Array(await written.arrayBuffer()), fileName: written.name, source: null }));
   };
 
   return (
@@ -134,7 +188,7 @@ export function App() {
         ref={picker}
         type="file"
         hidden
-        accept=".xlsx,.xlsm,.xls"
+        accept=".xlsx,.xlsm,.xls,.docx,.pptx"
         onChange={(event) => {
           void openFiles([...(event.target.files ?? [])]);
           event.target.value = "";
@@ -164,36 +218,47 @@ export function App() {
             initialSourcedCells={project.sourcedCells}
             incoming={incoming}
             visible={showWorkspace}
-            onOpenWorkbook={() => picker.current?.click()}
+            onOpenFile={() => picker.current?.click()}
+            onPublish={(kind, publication, id) => void newOutput(kind, publication, id)}
             saveRef={save}
-            onSplit={split}
+            onSplit={(id) => split("workbook", project.id, id)}
           />
         )}
+        {output && showOutput && (
+          <div className="screen">
+            <OutputScreen
+              key={output.key}
+              kind={output.kind}
+              id={output.id}
+              savedAt={output.savedAt}
+              file={output.file}
+              fileName={output.fileName}
+              source={output.source}
+              saveRef={saveOutput}
+              onSplit={(id) => split(output.kind, output.id, id)}
+            />
+          </div>
+        )}
         {/* The workspace stays mounted underneath, so going home keeps undo history, documents and source links. */}
-        {!showWorkspace && wanted && (
+        {wanted && !showWorkspace && !showOutput && (
           <p className="opening" role="status">
-            Opening the workbook
+            Opening the {KINDS[wanted.kind].title.toLowerCase()}
           </p>
         )}
-        {!showWorkspace && !wanted && (
+        {!wanted && (
           <Home
             open={project}
             onStart={(job) => void startJob(job)}
             onBlank={() => void startBlank("assistant")}
             onDocument={() => void startBlank("documents")}
-            onOpenWorkbook={() => picker.current?.click()}
+            onBlankOutput={(kind) => void newOutput(kind, null, null)}
+            onOpenFile={() => picker.current?.click()}
           />
         )}
       </div>
       {dropping && <div className="drop-hint">Drop to open</div>}
     </div>
   );
-}
-
-async function fetchBlank(): Promise<ArrayBuffer> {
-  const response = await fetch("/blank.xlsx");
-  if (!response.ok) throw new Error("The empty workbook could not be loaded. Reload the page.");
-  return response.arrayBuffer();
 }
 
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => new Uint8Array(bytes).buffer;
