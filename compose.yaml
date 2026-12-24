@@ -1,0 +1,18 @@
+services:
+  agentic-docs:
+    build: .
+    image: agentic-docs
+    environment:
+      AGENTIC_DOCS_API_KEY: ${AGENTIC_DOCS_API_KEY:?Put AGENTIC_DOCS_API_KEY in .env first. The README says how.}
+      # Only for reading tables from documents.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      # Only this computer, until something in front of it adds HTTPS.
+      - "${LISTEN:-127.0.0.1:5180}:5180"
+    # A normal request needs far less, but a hostile one can take 2 GB before it is stopped, and two run at once.
+    mem_limit: 5g
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    restart: unless-stopped

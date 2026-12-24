@@ -65,7 +65,8 @@ export function writeFigures(bytes: Uint8Array, figures: Figures): Uint8Array {
   }
   for (const [key, table] of tables(root)) {
     const content = figures[key]?.content;
-    if (Array.isArray(content)) writeTable(table, content);
+    // Writing between tracked changes would mix the new amount with the ones that were typed or struck out.
+    if (Array.isArray(content) && !isTracked(table)) writeTable(table, content);
   }
   writeXml(parts, name, root);
   return pack(parts);
@@ -116,7 +117,8 @@ interface Bookmark {
   marks: Element[];
   /**
    * Someone typed over the figure. Editors put new text beside a bookmark, so it is then empty or covers only the rest:
-   * 999,100 typed over 107,100 leaves it on ",100". Writing there would make a number that nobody meant.
+   * 999,100 typed over 107,100 leaves it on ",100". Writing there would make a number that nobody meant. The same goes for
+   * tracked changes inside it, and for a figure that was split over two paragraphs.
    */
   broken: boolean;
 }
@@ -127,18 +129,23 @@ export function bookmarks(root: Element): Bookmark[] {
     if (!isKey(key)) return [];
     const id = start.getAttributeNS(W, "id");
     const runs: Element[] = [];
+    let mixed = false;
     for (let node = start.nextSibling; node; node = node.nextSibling) {
       const element = node as Element;
       if (element.localName === "bookmarkEnd" && element.getAttributeNS(W, "id") === id) {
-        const broken = !runs.some(runText) || /[\w.,+-]$/.test(textBeside(start, "previousSibling")) || /^([\w%]|[.,]\d)/.test(textBeside(element, "nextSibling"));
+        const broken = mixed || !runs.some(runText) || /[\w.,+-]$/.test(textBeside(start, "previousSibling")) || /^([\w%]|[.,]\d)/.test(textBeside(element, "nextSibling"));
         return [{ key, runs, marks: [start, element], broken }];
       }
       if (element.localName === "r") runs.push(element);
+      else if (holdsText(element)) mixed = true;
     }
-    // It ends in another paragraph, so what it covers is no longer one figure.
-    return [];
+    const end = all(root, W, "bookmarkEnd").filter((element) => element.getAttributeNS(W, "id") === id);
+    return [{ key, runs: [], marks: [start, ...end], broken: true }];
   });
 }
+
+const holdsText = (element: Element) => ["t", "delText"].some((name) => all(element, W, name).length > 0);
+const isTracked = (table: Element) => ["ins", "del", "moveFrom", "moveTo"].some((name) => all(table, W, name).length > 0);
 
 /** The text of the paragraph before or after an element. */
 function textBeside(element: Element, direction: "previousSibling" | "nextSibling"): string {
@@ -182,6 +189,8 @@ function writeCell(cell: Element, text: string): void {
 
 function writeTable(table: Element, rows: Rows): void {
   const existing = childrenOf(table, W, "tr");
+  // Someone added, removed or merged columns, so it is unclear which amount belongs where.
+  if (existing.some((row) => childrenOf(row, W, "tc").length !== rows[0]?.length)) return;
   const pattern = existing[1] ?? existing[0];
   if (!pattern) return;
   while (existing.length < rows.length) {

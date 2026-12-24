@@ -39,6 +39,11 @@ export interface Check {
   cell?: CellRef;
 }
 
+export interface Problem {
+  message: string;
+  cell: CellRef;
+}
+
 export interface Comparison {
   label: string;
   actual: number;
@@ -77,6 +82,8 @@ export interface Job {
   checks: (workbook: Workbook) => Check[];
   /** Null until the workbook has what the report needs. */
   report: (workbook: Workbook) => Report | null;
+  /** Why the report can't be trusted, such as a cell with an error where it needs an amount, or null. Nothing is written from it then. */
+  problem: (workbook: Workbook) => Problem | null;
   /** What to write about the report. The figures in a document or on slides are refreshed from this later. */
   publish: (report: Report) => Publication;
 }

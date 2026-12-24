@@ -115,16 +115,28 @@ export interface Difference {
  * from Excel without giving an error.
  */
 export function findDifferences(workbook: Workbook): Difference[] {
-  const formulas = workbook.sheetNames.flatMap((sheet) => {
-    const worksheet = workbook.getSheetByName(sheet);
-    return formulaCells(worksheet).map(({ row, col }) => ({ sheet, row, col, saved: readValue(worksheet, row, col) }));
-  });
+  const formulas = readFormulas(workbook);
   workbook.calculate();
   return formulas
-    .map((formula) => ({ ...formula, here: readValue(workbook.getSheetByName(formula.sheet), formula.row, formula.col) }))
+    .map(({ sheet, row, col, saved }) => ({ sheet, row, col, saved, here: readValue(workbook.getSheetByName(sheet), row, col) }))
     .filter(({ saved, here }) => differs(saved, here))
     .sort((a, b) => workbook.sheetNames.indexOf(a.sheet) - workbook.sheetNames.indexOf(b.sheet) || a.row - b.row || a.col - b.col);
 }
+
+export interface Formula {
+  sheet: string;
+  row: number;
+  col: number;
+  formula: string;
+  /** Its result: the one stored in the file until the workbook is calculated. */
+  saved: CellContent;
+}
+
+export const readFormulas = (workbook: Workbook): Formula[] =>
+  workbook.sheetNames.flatMap((sheet) => {
+    const worksheet = workbook.getSheetByName(sheet);
+    return formulaCells(worksheet).map((cell) => ({ sheet, ...cell, saved: readValue(worksheet, cell.row, cell.col) }));
+  });
 
 function differs(saved: CellContent, here: CellContent): boolean {
   // Some programs save formulas without results. Then only an error is suspicious.
@@ -133,9 +145,9 @@ function differs(saved: CellContent, here: CellContent): boolean {
   return saved !== here;
 }
 
-function formulaCells(sheet: Worksheet): { row: number; col: number }[] {
+function formulaCells(sheet: Worksheet): { row: number; col: number; formula: string }[] {
   const cells: unknown = sheet.formulaCells;
-  return Array.isArray(cells) ? cells.map(({ row, col }) => ({ row: Number(row), col: Number(col) })) : [];
+  return Array.isArray(cells) ? cells.map(({ row, col, formula }) => ({ row: Number(row), col: Number(col), formula: String(formula) })) : [];
 }
 
 /** Rows and columns up to the last used cell. */

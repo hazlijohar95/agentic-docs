@@ -1,6 +1,7 @@
 import type { XlsxCellStyleInput } from "@extend-ai/react-xlsx";
-import { address, extent, readNumber, readText, sheetNamed, type Workbook, type Worksheet, write } from "../lib/workbook.ts";
-import type { Check, Command, Comparison, Job } from "./job.ts";
+import { address, extent, readNumber, readText, readValue, sheetNamed, type Workbook, type Worksheet, write } from "../lib/workbook.ts";
+import { slug } from "../office/figures.ts";
+import type { Check, Command, Comparison, Job, Problem } from "./job.ts";
 import { publishBudgetVsActual } from "./budget-vs-actual-publication.ts";
 
 const INPUTS = "Inputs";
@@ -221,6 +222,30 @@ function readTotals(sheet: Worksheet): Comparison[] {
   return totals;
 }
 
+/** Reading a cell without a number gives 0, which would look like a real amount in a memo. */
+function problem(workbook: Workbook): Problem | null {
+  const sheet = sheetNamed(workbook, VARIANCE);
+  const [rows] = extent(sheet);
+  const totals = new Set<string>();
+  for (let row = 1; sheet && row < rows; row += 1) {
+    const [code, label] = [readText(sheet, row, 0), readText(sheet, row, 1)];
+    if (!code && !label) continue;
+    for (const col of [COL.actual, COL.budget, COL.variance]) {
+      const value = readValue(sheet, row, col);
+      if (typeof value === "number") continue;
+      const message = `${VARIANCE}!${address(row, col)} should hold an amount for ${label || code}, but it ${value === null ? "is empty" : `says ${value}`}.`;
+      return { message, cell: { sheet: VARIANCE, row, col } };
+    }
+    const status = readText(sheet, row, COL.status);
+    if (status.startsWith("#")) return { message: `${VARIANCE}!${address(row, COL.status)} says ${status}.`, cell: { sheet: VARIANCE, row, col: COL.status } };
+    if (code) continue;
+    // Documents find a total by its name, so with two alike one would show the amount of the other.
+    if (totals.has(slug(label))) return { message: `The total "${label}" has nearly the same name as another one. Rename it, using the letters A to Z.`, cell: { sheet: VARIANCE, row, col: 1 } };
+    totals.add(slug(label));
+  }
+  return null;
+}
+
 function draftComments(workbook: Workbook): void {
   const sheet = workbook.getSheetByName(VARIANCE);
   const currency = readText(workbook.getSheetByName(INPUTS), inputRow.currency, 1);
@@ -327,8 +352,10 @@ function checks(workbook: Workbook): Check[] {
   const uncommented = lines.find(({ status, comment }) => status && !comment);
   const unexplained = lines.find(({ status, comment }) => status && comment.trimEnd().endsWith("Reason:"));
   const open = uncommented ?? unexplained;
+  const unreadable = problem(workbook);
   return [
     ...results,
+    { title: "The report can be read", passed: !unreadable, detail: unreadable?.message ?? "Every amount in it is a number.", cell: unreadable?.cell },
     {
       title: "The profit variance agrees with the source sheets",
       passed: tied,
@@ -381,6 +408,7 @@ export const budgetVsActual: Job = {
     },
   ],
   checks,
+  problem,
   report: (workbook) => {
     const [sheet, inputs] = [sheetNamed(workbook, VARIANCE), sheetNamed(workbook, INPUTS)];
     if (!sheet || !inputs) return null;

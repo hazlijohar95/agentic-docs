@@ -1,7 +1,7 @@
 import { Component, lazy, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { money } from "../lib/format.ts";
 import { addressOf, download, KINDS, type OutputKind } from "../lib/kinds.ts";
-import { publishWorkbook, savedWorkbooks } from "../lib/publish.ts";
+import { publishSavedWorkbook, savedWorkbooks } from "../lib/publish.ts";
 import type { SavedFile } from "../lib/saved.ts";
 import { compareFigures, type FigureChange, type Figures, type Rows, type Shown } from "../office/figures.ts";
 import { SAVE_LABELS, useSaving } from "../useSaving.ts";
@@ -81,7 +81,7 @@ export function OutputScreen({ kind, id, savedAt, file, fileName, source: initia
     let current = true;
     const read = async () => {
       const saved = await savedWorkbooks().catch(() => []);
-      const found = source && saved.some(({ id }) => id === source) ? await publishWorkbook(source).catch(() => null) : null;
+      const found = source && saved.some(({ id }) => id === source) ? await publishSavedWorkbook(source).catch(() => null) : null;
       if (!current) return;
       setWorkbooks(saved);
       setOrigin(found && { fileName: found.fileName, figures: found.publication?.figures ?? {} });
