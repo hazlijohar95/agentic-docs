@@ -3,7 +3,7 @@ import { defineConfig, type Plugin } from "vite";
 import { SLOTS } from "./src/demo/slots.ts";
 
 /** Where the page is published, such as "https://example.com". Link previews need full addresses, so without it they have no picture. */
-const SITE_URL = "";
+const SITE_URL = "https://flightworkly.com";
 
 /** Writes the demos into the page when it is built, so they are there before any script runs. */
 function prerender(): Plugin {
