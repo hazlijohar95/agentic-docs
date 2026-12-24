@@ -34,7 +34,6 @@ fn print_area_round_trips() {
         .unwrap()
         .page_setup()
         .print_area
-        .clone()
         .expect("print area present after round-trip");
     assert_eq!(area.start.row, 0);
     assert_eq!(area.start.col, 0);
@@ -60,14 +59,12 @@ fn print_area_persists_per_sheet() {
         .unwrap()
         .page_setup()
         .print_area
-        .clone()
         .expect("first");
     let second = parsed
         .worksheet_by_name("Second")
         .unwrap()
         .page_setup()
         .print_area
-        .clone()
         .expect("second");
     assert_eq!(first.end.row, 2);
     assert_eq!(second.start.row, 3);
@@ -171,12 +168,10 @@ fn lo_can_read_print_names_we_emit() {
         .build()
         .unwrap();
     let outcome: Result<(String, f64), String> = rt.block_on(async {
-        let mut bridge = duke_sheets_libreoffice::bridge::LibreOfficeBridge::connect(
-            "127.0.0.1",
-            2002,
-        )
-        .await
-        .map_err(|e| format!("connect: {e}"))?;
+        let mut bridge =
+            duke_sheets_libreoffice::bridge::LibreOfficeBridge::connect("127.0.0.1", 2002)
+                .await
+                .map_err(|e| format!("connect: {e}"))?;
         let mut wb = bridge
             .open_workbook(&path)
             .await

@@ -42,8 +42,11 @@ fn write_chart_space(w: &mut XmlWriter, chart: &Chart) -> XlsxResult<()> {
 
     if let Some(source) = &chart.pivot_source {
         w.write_event(Event::Start(BytesStart::new("c:pivotSource")))?;
-        w.create_element("c:name").write_text_content(BytesText::new(&source.name))?;
-        w.create_element("c:fmtId").with_attribute(("val", source.format_id.to_string().as_str())).write_empty()?;
+        w.create_element("c:name")
+            .write_text_content(BytesText::new(&source.name))?;
+        w.create_element("c:fmtId")
+            .with_attribute(("val", source.format_id.to_string().as_str()))
+            .write_empty()?;
         w.write_event(Event::End(BytesEnd::new("c:pivotSource")))?;
     }
     w.write_event(Event::Start(BytesStart::new("c:chart")))?;
@@ -140,7 +143,7 @@ fn write_plot_area(w: &mut XmlWriter, chart: &Chart) -> XlsxResult<()> {
             data_labels: group.data_labels.clone(),
             view_3d: chart.view_3d.clone(),
             data_table: chart.data_table.clone(),
-            display_blanks_as: chart.display_blanks_as.clone(),
+            display_blanks_as: chart.display_blanks_as,
             plot_visible_only: chart.plot_visible_only,
             layout: chart.layout.clone(),
             shape_properties: chart.shape_properties.clone(),
@@ -1230,7 +1233,7 @@ fn write_axes(w: &mut XmlWriter, chart: &Chart) -> XlsxResult<()> {
     }
 
     if chart.series_axis.is_some() || matches!(chart.chart_type, ChartType::Surface) {
-        let ser_ax = chart.series_axis.clone().unwrap_or_else(|| Axis::new());
+        let ser_ax = chart.series_axis.clone().unwrap_or_default();
         write_cat_ax(w, "c:serAx", 3, 1, &Some(ser_ax))?;
     }
 

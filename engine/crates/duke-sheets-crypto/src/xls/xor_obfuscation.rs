@@ -135,7 +135,7 @@ fn ror5(v: u8) -> u8 {
 /// Rotate-left by 5 bits (8-bit width), used when encrypting data
 /// bytes (before the XOR with the rolling mask). Inverse of [`ror5`].
 fn rol5(v: u8) -> u8 {
-    (v << 5) | (v >> 3)
+    v.rotate_right(3)
 }
 
 /// Direction for the XOR Obfuscation cipher. RC4 variants are

@@ -8,7 +8,10 @@ use crate::evaluator::{EvaluationContext, FormulaValue};
 
 /// Multiply arrays of one size position by position and add up the products.
 /// Text, booleans and blanks inside an array count as zero; an error anywhere is the result.
-pub fn fn_sumproduct(args: &[FormulaValue], _ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
+pub fn fn_sumproduct(
+    args: &[FormulaValue],
+    _ctx: &EvaluationContext,
+) -> FormulaResult<FormulaValue> {
     let arrays: Vec<View> = args.iter().map(View::new).collect();
     let Some(first) = arrays.first() else {
         return Ok(FormulaValue::Error(CellError::Value));
@@ -20,15 +23,31 @@ pub fn fn_sumproduct(args: &[FormulaValue], _ctx: &EvaluationContext) -> Formula
     if rows == 0 || cols == 0 || arrays.iter().any(|array| array.dims() != (rows, cols)) {
         return Ok(FormulaValue::Error(CellError::Value));
     }
-    let stored_rows = arrays.iter().map(|array| array.stored().0).max().unwrap_or(rows);
-    let stored_cols = arrays.iter().map(|array| array.stored().1).max().unwrap_or(cols);
+    let stored_rows = arrays
+        .iter()
+        .map(|array| array.stored().0)
+        .max()
+        .unwrap_or(rows);
+    let stored_cols = arrays
+        .iter()
+        .map(|array| array.stored().1)
+        .max()
+        .unwrap_or(cols);
 
     let mut sum = 0.0;
     for row in 0..stored_rows {
         // The last stored row stands for every row after it, and so does the last column.
-        let down = if row + 1 == stored_rows { rows - row } else { 1 };
+        let down = if row + 1 == stored_rows {
+            rows - row
+        } else {
+            1
+        };
         for col in 0..stored_cols {
-            let across = if col + 1 == stored_cols { cols - col } else { 1 };
+            let across = if col + 1 == stored_cols {
+                cols - col
+            } else {
+                1
+            };
             let mut product = 1.0;
             for array in &arrays {
                 product *= match array.at(row, col) {

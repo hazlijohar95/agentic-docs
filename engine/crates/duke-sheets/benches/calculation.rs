@@ -123,20 +123,42 @@ fn bench_ledger(c: &mut Criterion) {
         wb
     };
     let cases: [(&str, u32, u32, fn(u32) -> String); 5] = [
-        ("sumifs_exact_20k_x_1000", 20_000, 1000, |r| format!("=SUMIFS($C$1:$C$20000,$A$1:$A$20000,E{r},$B$1:$B$20000,F{r})")),
-        ("sumproduct_20k_x_50", 20_000, 50, |r| format!("=SUMPRODUCT(($A$1:$A$20000=E{r})*($B$1:$B$20000=F{r})*$C$1:$C$20000)")),
-        ("index_match_20k_x_1000", 20_000, 1000, |r| format!("=INDEX($C$1:$C$20000,MATCH(E{r},$A$1:$A$20000,0))")),
-        ("vlookup_20k_x_1000", 20_000, 1000, |r| format!("=VLOOKUP(E{r},$A$1:$C$20000,3,FALSE)")),
-        ("running_total_2000", 2000, 2000, |r| format!("=SUM($C$1:C{r})")),
+        ("sumifs_exact_20k_x_1000", 20_000, 1000, |r| {
+            format!("=SUMIFS($C$1:$C$20000,$A$1:$A$20000,E{r},$B$1:$B$20000,F{r})")
+        }),
+        ("sumproduct_20k_x_50", 20_000, 50, |r| {
+            format!("=SUMPRODUCT(($A$1:$A$20000=E{r})*($B$1:$B$20000=F{r})*$C$1:$C$20000)")
+        }),
+        ("index_match_20k_x_1000", 20_000, 1000, |r| {
+            format!("=INDEX($C$1:$C$20000,MATCH(E{r},$A$1:$A$20000,0))")
+        }),
+        ("vlookup_20k_x_1000", 20_000, 1000, |r| {
+            format!("=VLOOKUP(E{r},$A$1:$C$20000,3,FALSE)")
+        }),
+        ("running_total_2000", 2000, 2000, |r| {
+            format!("=SUM($C$1:C{r})")
+        }),
     ];
     for (name, rows, formulas, text) in cases {
         group.bench_function(name, |b| {
-            b.iter_batched(|| build(rows, formulas, &text), |mut wb| { black_box(wb.calculate().unwrap()); }, criterion::BatchSize::LargeInput)
+            b.iter_batched(
+                || build(rows, formulas, &text),
+                |mut wb| {
+                    black_box(wb.calculate().unwrap());
+                },
+                criterion::BatchSize::LargeInput,
+            )
         });
     }
     if std::env::var_os("BASELINE").is_none() {
         group.bench_function("sumifs_whole_columns_20k_x_1000", |b| {
-            b.iter_batched(|| build(20_000, 1000, &|r| format!("=SUMIFS(C:C,A:A,E{r},B:B,F{r})")), |mut wb| { black_box(wb.calculate().unwrap()); }, criterion::BatchSize::LargeInput)
+            b.iter_batched(
+                || build(20_000, 1000, &|r| format!("=SUMIFS(C:C,A:A,E{r},B:B,F{r})")),
+                |mut wb| {
+                    black_box(wb.calculate().unwrap());
+                },
+                criterion::BatchSize::LargeInput,
+            )
         });
     }
     group.finish();
@@ -150,7 +172,7 @@ fn build_mixed_workbook(rows: u32) -> duke_sheets::Workbook {
     // Sheet 0 "Data": numbers and strings
     {
         let s = wb.worksheet_mut(0).unwrap();
-        let _ = s.set_name("Data");
+        s.set_name("Data");
         for row in 0..rows {
             let _ = s.set_cell_value_at(row, 0, row as f64 + 1.0);
             let _ = s.set_cell_value_at(row, 1, format!("item_{}", row));

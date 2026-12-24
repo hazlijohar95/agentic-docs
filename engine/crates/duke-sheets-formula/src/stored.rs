@@ -14,8 +14,13 @@ fn names_of_ranges(workbook: &Workbook) -> HashSet<String> {
     let several = |formula: &FormulaExpr| match formula {
         FormulaExpr::RangeRef(range) => range.range.start != range.range.end,
         FormulaExpr::StructuredRef(_) => true,
-        FormulaExpr::Function { name, .. } => matches!(name.to_ascii_uppercase().as_str(), "OFFSET" | "INDEX" | "INDIRECT"),
-        FormulaExpr::BinaryOp { .. } => formula.any(&mut |part| matches!(part, FormulaExpr::RangeRef(_))),
+        FormulaExpr::Function { name, .. } => matches!(
+            name.to_ascii_uppercase().as_str(),
+            "OFFSET" | "INDEX" | "INDIRECT"
+        ),
+        FormulaExpr::BinaryOp { .. } => {
+            formula.any(&mut |part| matches!(part, FormulaExpr::RangeRef(_)))
+        }
         _ => false,
     };
     workbook
@@ -70,7 +75,9 @@ fn data_tables(cells: &BTreeMap<(u32, u16), &str>) -> HashMap<(u32, u16), Option
         if found.contains_key(&(row, col)) {
             continue;
         }
-        let same = |row: u32, col: u16| cells.get(&(row, col)) == Some(text) && !found.contains_key(&(row, col));
+        let same = |row: u32, col: u16| {
+            cells.get(&(row, col)) == Some(text) && !found.contains_key(&(row, col))
+        };
         let mut last_col = col;
         while same(row, last_col + 1) {
             last_col += 1;
@@ -82,7 +89,10 @@ fn data_tables(cells: &BTreeMap<(u32, u16), &str>) -> HashMap<(u32, u16), Option
         for row in row..=last_row {
             found.extend((col..=last_col).map(|col| ((row, col), None)));
         }
-        found.insert((row, col), Some(CellRange::from_indices(row, col, last_row, last_col)));
+        found.insert(
+            (row, col),
+            Some(CellRange::from_indices(row, col, last_row, last_col)),
+        );
     }
     found
 }
@@ -93,11 +103,15 @@ pub fn mark_intersections_in(workbook: &mut Workbook) {
     let ranges = names_of_ranges(workbook);
     let is_range = |name: &str| ranges.contains(&name.to_uppercase());
     for index in 0..workbook.sheet_count() {
-        let sheet = workbook.worksheet_mut(index).expect("index is below the sheet count");
+        let sheet = workbook
+            .worksheet_mut(index)
+            .expect("index is below the sheet count");
         let changed: Vec<(u32, u16, String)> = sheet
             .formula_cells()
             .filter(|&(row, col, _)| {
-                sheet.formula_data_at(row, col).is_some_and(|formula| !formula.is_array_formula() && !formula.is_data_table())
+                sheet
+                    .formula_data_at(row, col)
+                    .is_some_and(|formula| !formula.is_array_formula() && !formula.is_data_table())
             })
             .filter_map(|(row, col, text)| {
                 let marked = mark_intersections(text, &is_range);

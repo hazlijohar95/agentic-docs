@@ -133,9 +133,7 @@ pub(crate) fn write_worksheet<W: Write + Seek>(
 
     // MS-XLSB §2.1.7.61 orders BrtDrawing before BrtLegacyDrawing.
     if has_drawing {
-        let drawing_rid_num = auxiliary_rid_start
-            + has_comments as u32
-            + has_vml as u32;
+        let drawing_rid_num = auxiliary_rid_start + has_comments as u32 + has_vml as u32;
         let rid = format!("rId{}", drawing_rid_num);
         let encoded_rid = crate::biff12::encode_wide_str(&rid);
         rw.write_record(records::BRT_DRAWING, &encoded_rid)?;
@@ -715,7 +713,7 @@ fn write_auto_filter<W: Write>(
         // BrtBeginFilterColumn per [MS-XLSB] §2.4.84:
         //   dwCol u32 + flags u16 (fHideArrow bit 0, fNoBtn bit 1).
         let mut col_payload = Vec::with_capacity(6);
-        col_payload.extend_from_slice(&(fc.col_id as u32).to_le_bytes());
+        col_payload.extend_from_slice(&fc.col_id.to_le_bytes());
         let mut fc_flags: u16 = 0;
         if fc.hidden_button {
             fc_flags |= 1; // fHideArrow
@@ -1253,7 +1251,14 @@ fn dv_formula_allowed(expr: &duke_sheets_formula::FormulaExpr) -> bool {
     use duke_sheets_formula::ast::BinaryOperator::{Intersect, Union};
     use duke_sheets_formula::FormulaExpr;
     !expr.any(&mut |part| {
-        matches!(part, FormulaExpr::Array(_) | FormulaExpr::BinaryOp { op: Union | Intersect, .. })
+        matches!(
+            part,
+            FormulaExpr::Array(_)
+                | FormulaExpr::BinaryOp {
+                    op: Union | Intersect,
+                    ..
+                }
+        )
     })
 }
 
@@ -1373,10 +1378,10 @@ fn write_conditional_formats<W: Write>(
             CfRuleType::DuplicateValues => (2, 0x1B, 0, 0), // CF_TEMPLATE_DUPLICATEVALUES
             CfRuleType::ContainsText { .. } => (2, 0x08, 0, 0), // CONTAINSTEXT + CF_TEXTOPER_CONTAINS
             CfRuleType::BeginsWith { .. } => (2, 0x08, 2, 0), // CONTAINSTEXT + CF_TEXTOPER_BEGINSWITH
-            CfRuleType::EndsWith { .. } => (2, 0x08, 3, 0), // CONTAINSTEXT + CF_TEXTOPER_ENDSWITH
-            CfRuleType::ContainsBlanks => (2, 0x09, 0, 0), // CF_TEMPLATE_CONTAINSBLANKS
+            CfRuleType::EndsWith { .. } => (2, 0x08, 3, 0),   // CONTAINSTEXT + CF_TEXTOPER_ENDSWITH
+            CfRuleType::ContainsBlanks => (2, 0x09, 0, 0),    // CF_TEMPLATE_CONTAINSBLANKS
             CfRuleType::NotContainsBlanks => (2, 0x0A, 0, 0), // CF_TEMPLATE_CONTAINSNOBLANKS
-            CfRuleType::ContainsErrors => (2, 0x0B, 0, 0), // CF_TEMPLATE_CONTAINSERRORS
+            CfRuleType::ContainsErrors => (2, 0x0B, 0, 0),    // CF_TEMPLATE_CONTAINSERRORS
             CfRuleType::NotContainsErrors => (2, 0x0C, 0, 0), // CF_TEMPLATE_CONTAINSNOERRORS
             CfRuleType::AboveAverage {
                 above,

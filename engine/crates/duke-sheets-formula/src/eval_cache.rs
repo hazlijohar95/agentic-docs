@@ -149,7 +149,9 @@ impl LookupKey {
             FormulaValue::Error(e) => LookupKey::Error(*e),
             FormulaValue::Empty => LookupKey::Empty,
             // A cell never holds these.
-            FormulaValue::Array { .. } | FormulaValue::Sparse(_) | FormulaValue::Lambda(_) => LookupKey::Empty,
+            FormulaValue::Array { .. } | FormulaValue::Sparse(_) | FormulaValue::Lambda(_) => {
+                LookupKey::Empty
+            }
         }
     }
 

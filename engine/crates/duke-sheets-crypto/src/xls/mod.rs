@@ -94,8 +94,8 @@ pub fn encrypt_workbook_stream(
         }
         XlsEncryptionVariant::Rc4Legacy => {
             let params = rc4_legacy::params_from_filepass(&filepass)?;
-            let encrypted = rc4_legacy::apply_keystream(password, &params, &classified.ciphertext);
-            encrypted
+
+            rc4_legacy::apply_keystream(password, &params, &classified.ciphertext)
         }
         XlsEncryptionVariant::Rc4CryptoApi { key_bits } => {
             let salt = rc4_cryptoapi::salt_from_filepass(&filepass)?;

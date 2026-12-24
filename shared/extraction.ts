@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
-export const MEDIA_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+const MEDIA_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 export type MediaType = (typeof MEDIA_TYPES)[number];
 
 export function isMediaType(type: string): type is MediaType {

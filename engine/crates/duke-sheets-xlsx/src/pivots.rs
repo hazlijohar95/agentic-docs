@@ -1168,9 +1168,7 @@ pub(crate) fn write_pivots(workbook: &Workbook, bytes: Vec<u8>) -> XlsxResult<Ve
         let old = state.pivots.iter().find(|p| p.id == pivot.id);
         let unchanged = old.is_some_and(|p| {
             !pivot.dirty
-                && p.original
-                    == pivot_signature(serde_json::to_value(pivot).unwrap_or(Value::Null))
-                        .to_string()
+                && p.original == pivot_signature(serde_json::to_value(pivot).unwrap_or(Value::Null))
         });
         if !pivot.unsupported_features.is_empty() && old.is_none() {
             return Err(XlsxError::InvalidFormat(

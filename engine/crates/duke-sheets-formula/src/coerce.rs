@@ -22,13 +22,20 @@ pub(crate) fn date_and_time(text: &str) -> Option<(NaiveDate, f64)> {
     if let Some(date) = date_from_text(text) {
         return Some((date, 0.0));
     }
-    let (date, time) = text.split_at(text[..text.find(':')?].trim_end_matches(|c: char| c.is_ascii_digit()).len());
+    let (date, time) = text.split_at(
+        text[..text.find(':')?]
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .len(),
+    );
     Some((date_from_text(date.trim_end())?, clock(time)?))
 }
 
 fn clock(text: &str) -> Option<f64> {
     let upper = text.trim().to_uppercase();
-    let half = upper.strip_suffix("AM").map(|rest| (rest, 0.0)).or_else(|| upper.strip_suffix("PM").map(|rest| (rest, 12.0)));
+    let half = upper
+        .strip_suffix("AM")
+        .map(|rest| (rest, 0.0))
+        .or_else(|| upper.strip_suffix("PM").map(|rest| (rest, 12.0)));
     let digits = half.map_or(upper.as_str(), |(rest, _)| rest).trim();
     let parts: Vec<&str> = digits.split(':').collect();
     if parts.len() > 3 || (parts.len() == 1 && half.is_none()) {
@@ -37,7 +44,8 @@ fn clock(text: &str) -> Option<f64> {
     let mut numbers = [0.0; 3];
     for (index, part) in parts.iter().enumerate() {
         let (whole, fraction) = part.split_once('.').unwrap_or((part, "0"));
-        let is_digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+        let is_digits =
+            |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
         if !is_digits(whole) || !is_digits(fraction) || (index < 2 && part.contains('.')) {
             return None;
         }
@@ -59,7 +67,10 @@ fn clock(text: &str) -> Option<f64> {
 /// As [`number_from_text`], without dates.
 pub(crate) fn plain_number(text: &str) -> Option<f64> {
     let text = text.trim();
-    if let Some(inner) = text.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+    if let Some(inner) = text
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
         return unsigned(inner).map(|number| -number);
     }
     match text.as_bytes().first()? {
@@ -109,10 +120,18 @@ pub(crate) fn date_from_text(text: &str) -> Option<NaiveDate> {
     if !text.as_bytes().first()?.is_ascii_alphanumeric() {
         return None;
     }
-    ["%m/%d/%Y", "%Y-%m-%d", "%Y/%m/%d", "%d-%B-%y", "%d-%B-%Y", "%d %B %Y", "%B %d, %Y"]
-        .iter()
-        .find_map(|format| NaiveDate::parse_from_str(text, format).ok())
-        .filter(|date| date.year() >= 1900)
+    [
+        "%m/%d/%Y",
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%d-%B-%y",
+        "%d-%B-%Y",
+        "%d %B %Y",
+        "%B %d, %Y",
+    ]
+    .iter()
+    .find_map(|format| NaiveDate::parse_from_str(text, format).ok())
+    .filter(|date| date.year() >= 1900)
 }
 
 fn serial_1900(date: NaiveDate) -> f64 {
@@ -153,7 +172,25 @@ mod tests {
 
     #[test]
     fn rejects_what_only_looks_numeric() {
-        for text in ["", "nan", "inf", "infinity", "1,25", "12,3456", "--5", "4100a", "1.2.3", "(", "%", "12:60", "13:00 PM", "1:2:3:4", "PM", "5 6", "2026-03-31 x"] {
+        for text in [
+            "",
+            "nan",
+            "inf",
+            "infinity",
+            "1,25",
+            "12,3456",
+            "--5",
+            "4100a",
+            "1.2.3",
+            "(",
+            "%",
+            "12:60",
+            "13:00 PM",
+            "1:2:3:4",
+            "PM",
+            "5 6",
+            "2026-03-31 x",
+        ] {
             assert_eq!(number_from_text(text), None, "{text}");
         }
     }

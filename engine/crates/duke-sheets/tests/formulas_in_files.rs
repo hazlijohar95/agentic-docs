@@ -1,8 +1,8 @@
 //! Formulas have to mean the same in Excel after saving, and here after opening.
 
 use duke_sheets::prelude::*;
-use duke_sheets_core::{CellRange, ExternalBook, ExternalSheet, PageSetup, Table, TableColumn};
 use duke_sheets::{WorkbookCalculationExt, XlsxReader, XlsxWriter};
+use duke_sheets_core::{CellRange, ExternalBook, ExternalSheet, PageSetup, Table, TableColumn};
 use std::io::{Cursor, Read, Write};
 
 fn save(workbook: &Workbook) -> Vec<u8> {
@@ -13,7 +13,12 @@ fn save(workbook: &Workbook) -> Vec<u8> {
 
 fn part(file: &[u8], name: &str) -> String {
     let mut text = String::new();
-    zip::ZipArchive::new(Cursor::new(file)).unwrap().by_name(name).unwrap().read_to_string(&mut text).unwrap();
+    zip::ZipArchive::new(Cursor::new(file))
+        .unwrap()
+        .by_name(name)
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
     text
 }
 
@@ -29,22 +34,37 @@ fn with_sheet_data(file: &[u8], cells: &str) -> Vec<u8> {
         if name == "xl/worksheets/sheet1.xml" {
             let text = String::from_utf8(bytes).unwrap();
             let start = text.find("<sheetData").unwrap();
-            let end = text.find("</sheetData>").map_or_else(|| text[start..].find("/>").unwrap() + start + 2, |at| at + 12);
-            bytes = format!("{}<sheetData>{cells}</sheetData>{}", &text[..start], &text[end..]).into_bytes();
+            let end = text.find("</sheetData>").map_or_else(
+                || text[start..].find("/>").unwrap() + start + 2,
+                |at| at + 12,
+            );
+            bytes = format!(
+                "{}<sheetData>{cells}</sheetData>{}",
+                &text[..start],
+                &text[end..]
+            )
+            .into_bytes();
         }
-        new.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        new.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
         new.write_all(&bytes).unwrap();
     }
     new.finish().unwrap().into_inner()
 }
 
 fn formula(workbook: &Workbook, row: u32, col: u16) -> &str {
-    workbook.worksheet(0).unwrap().get_formula_at(row, col).unwrap()
+    workbook
+        .worksheet(0)
+        .unwrap()
+        .get_formula_at(row, col)
+        .unwrap()
 }
 
 fn number(workbook: &Workbook, row: u32, col: u16) -> f64 {
     let value = workbook.worksheet(0).unwrap().get_value_at(row, col);
-    value.as_number().unwrap_or_else(|| panic!("({row}, {col}) is {value:?}"))
+    value
+        .as_number()
+        .unwrap_or_else(|| panic!("({row}, {col}) is {value:?}"))
 }
 
 #[test]
@@ -62,12 +82,18 @@ fn formulas_come_back_as_they_were_written() {
     let mut book = Workbook::new();
     let sheet = book.worksheet_mut(0).unwrap();
     for row in 0..3 {
-        sheet.set_cell_value_at(row, 0, f64::from(row) + 1.0).unwrap();
+        sheet
+            .set_cell_value_at(row, 0, f64::from(row) + 1.0)
+            .unwrap();
     }
     sheet.set_cell_formula("D1", "=SEQUENCE(3)").unwrap();
     for (row, text) in formulas.iter().enumerate() {
         // `@A:A` reads its own row, so it has to stand next to a value.
-        let row = if text.starts_with("=@") { 2 } else { row as u32 + 10 };
+        let row = if text.starts_with("=@") {
+            2
+        } else {
+            row as u32 + 10
+        };
         sheet.set_cell_formula_at(row, 1, text).unwrap();
     }
     book.calculate().unwrap();
@@ -83,7 +109,10 @@ fn formulas_come_back_as_they_were_written() {
         "<f>SUMIFS(A:A,A:A,\"&gt;1\")</f>",
         "<f>A:A*2</f>",
     ] {
-        assert!(xml.contains(stored) || xml.replace("&quot;", "\"").contains(stored), "{stored} is not in {xml}");
+        assert!(
+            xml.contains(stored) || xml.replace("&quot;", "\"").contains(stored),
+            "{stored} is not in {xml}"
+        );
     }
 
     let mut again = XlsxReader::read(Cursor::new(&file)).unwrap();
@@ -99,12 +128,19 @@ fn formulas_come_back_as_they_were_written() {
 #[test]
 fn names_and_rules_are_stored_the_same_way() {
     let mut book = Workbook::new();
-    book.define_name("Margin", "=LAMBDA(price,cost,(price-cost)/price)").unwrap();
-    book.worksheet_mut(0).unwrap().set_cell_formula("A1", "=Margin(100,60)").unwrap();
+    book.define_name("Margin", "=LAMBDA(price,cost,(price-cost)/price)")
+        .unwrap();
+    book.worksheet_mut(0)
+        .unwrap()
+        .set_cell_formula("A1", "=Margin(100,60)")
+        .unwrap();
     book.calculate().unwrap();
     let file = save(&book);
     let xml = part(&file, "xl/workbook.xml");
-    assert!(xml.contains("_xlfn.LAMBDA(_xlpm.price,_xlpm.cost,(_xlpm.price-_xlpm.cost)/_xlpm.price)"), "{xml}");
+    assert!(
+        xml.contains("_xlfn.LAMBDA(_xlpm.price,_xlpm.cost,(_xlpm.price-_xlpm.cost)/_xlpm.price)"),
+        "{xml}"
+    );
     let mut again = XlsxReader::read(Cursor::new(&file)).unwrap();
     again.calculate().unwrap();
     assert_eq!(number(&again, 0, 0), 0.4);
@@ -120,7 +156,10 @@ fn a_spill_saved_by_excel_still_spills() {
     assert_eq!(number(&book, 2, 0), 3.0);
     book.calculate().unwrap();
     assert_eq!(number(&book, 2, 0), 3.0);
-    book.worksheet_mut(0).unwrap().set_cell_value("B1", 2.0).unwrap();
+    book.worksheet_mut(0)
+        .unwrap()
+        .set_cell_value("B1", 2.0)
+        .unwrap();
     book.calculate().unwrap();
     assert_eq!(number(&book, 1, 0), 2.0);
     assert!(book.worksheet(0).unwrap().get_value_at(2, 0).is_empty());
@@ -145,10 +184,19 @@ fn spilled_cells_keep_their_formatting() {
     sheet.set_cell_style("A2", &bold).unwrap();
     sheet.set_cell_formula("A1", "=SEQUENCE(B1)").unwrap();
     for rows in [3.0, 1.0, 2.0] {
-        book.worksheet_mut(0).unwrap().set_cell_value("B1", rows).unwrap();
+        book.worksheet_mut(0)
+            .unwrap()
+            .set_cell_value("B1", rows)
+            .unwrap();
         book.calculate().unwrap();
         let sheet = book.worksheet(0).unwrap();
-        assert!(sheet.cell_style("A2").unwrap().is_some_and(|style| style.font.bold), "after {rows} rows");
+        assert!(
+            sheet
+                .cell_style("A2")
+                .unwrap()
+                .is_some_and(|style| style.font.bold),
+            "after {rows} rows"
+        );
     }
 }
 
@@ -168,21 +216,37 @@ fn data_tables_keep_their_values_and_are_saved_as_data_tables() {
     assert_eq!(formula(&book, 7, 1), "=TABLE(,A1)");
 
     book.calculate().unwrap();
-    assert_eq!([(3, 1), (3, 2), (4, 1), (4, 2), (4, 3), (8, 1)].map(|(row, col)| number(&book, row, col)), [400.0, 500.0, 800.0, 1000.0, 2700.0, 80.0]);
+    assert_eq!(
+        [(3, 1), (3, 2), (4, 1), (4, 2), (4, 3), (8, 1)].map(|(row, col)| number(&book, row, col)),
+        [400.0, 500.0, 800.0, 1000.0, 2700.0, 80.0]
+    );
 
     let saved = part(&save(&book), "xl/worksheets/sheet1.xml");
-    assert!(saved.contains(r#"<f t="dataTable" ref="B4:C5" dt2D="1" dtr="1" r1="A1" r2="B1"/><v>400</v>"#), "{saved}");
-    assert!(saved.contains(r#"<f t="dataTable" ref="B8:B9" dt2D="0" dtr="0" r1="A1"/><v>70</v>"#), "{saved}");
+    assert!(
+        saved.contains(
+            r#"<f t="dataTable" ref="B4:C5" dt2D="1" dtr="1" r1="A1" r2="B1"/><v>400</v>"#
+        ),
+        "{saved}"
+    );
+    assert!(
+        saved.contains(r#"<f t="dataTable" ref="B8:B9" dt2D="0" dtr="0" r1="A1"/><v>70</v>"#),
+        "{saved}"
+    );
     assert!(saved.contains(r#"<c r="C5"><v>1000</v></c>"#), "{saved}");
     assert!(!saved.contains("TABLE("), "{saved}");
 }
 
 #[test]
 fn links_to_other_workbooks_keep_their_values_and_are_saved() {
-    let mut sheet = ExternalSheet { name: "Q 1".into(), ..ExternalSheet::default() };
+    let mut sheet = ExternalSheet {
+        name: "Q 1".into(),
+        ..ExternalSheet::default()
+    };
     sheet.cells.insert((1, 1), CellValue::Number(40.0));
     sheet.cells.insert((2, 1), CellValue::Number(2.0));
-    sheet.cells.insert((2, 0), CellValue::string("Rent & rates"));
+    sheet
+        .cells
+        .insert((2, 0), CellValue::string("Rent & rates"));
     let mut book = Workbook::new();
     book.external_books_mut().push(ExternalBook {
         target: "C:\\Plans\\Budget 2025.xlsx".into(),
@@ -199,19 +263,30 @@ fn links_to_other_workbooks_keep_their_values_and_are_saved() {
         ("='[Budget 2025.xlsx]Q 1'!B2", 40.0),
     ];
     for (row, (text, _)) in formulas.iter().enumerate() {
-        book.worksheet_mut(0).unwrap().set_cell_formula_at(row as u32, 0, text).unwrap();
+        book.worksheet_mut(0)
+            .unwrap()
+            .set_cell_formula_at(row as u32, 0, text)
+            .unwrap();
     }
     // Once as it was made, once from the parts written, once from those parts kept as they were.
     for _ in 0..3 {
         book.calculate().unwrap();
         for (row, (_, expected)) in formulas.iter().enumerate() {
-            assert_eq!(number(&book, row as u32, 0), *expected, "{}", formulas[row].0);
+            assert_eq!(
+                number(&book, row as u32, 0),
+                *expected,
+                "{}",
+                formulas[row].0
+            );
         }
         let file = save(&book);
         assert!(part(&file, "xl/workbook.xml").contains("<externalReferences>"));
         assert!(part(&file, "[Content_Types].xml").contains("/xl/externalLinks/externalLink1.xml"));
         let link = part(&file, "xl/externalLinks/_rels/externalLink1.xml.rels");
-        assert!(link.contains(r#"Target="file:///C:\Plans\Budget%202025.xlsx""#), "{link}");
+        assert!(
+            link.contains(r#"Target="file:///C:\Plans\Budget%202025.xlsx""#),
+            "{link}"
+        );
         book = XlsxReader::read(Cursor::new(file)).unwrap();
     }
 }
@@ -222,18 +297,38 @@ fn a_reference_can_cover_several_sheets() {
     book.worksheet_mut(0).unwrap().set_name("Total");
     for (index, name) in ["Jan", "Feb", "Mar 1"].into_iter().enumerate() {
         let index = book.add_worksheet_with_name(name).map(|_| index).unwrap();
-        book.worksheet_mut(index + 1).unwrap().set_cell_value_at(4, 1, 10.0 * (index as f64 + 1.0)).unwrap();
+        book.worksheet_mut(index + 1)
+            .unwrap()
+            .set_cell_value_at(4, 1, 10.0 * (index as f64 + 1.0))
+            .unwrap();
     }
-    let formulas = ["=SUM(Jan:Feb!B5)", "=SUM('Jan:Mar 1'!B5)", "=AVERAGE('Jan:Mar 1'!B:B)", "=SUM('Mar 1:Jan'!A1:B9,1)"];
+    let formulas = [
+        "=SUM(Jan:Feb!B5)",
+        "=SUM('Jan:Mar 1'!B5)",
+        "=AVERAGE('Jan:Mar 1'!B:B)",
+        "=SUM('Mar 1:Jan'!A1:B9,1)",
+    ];
     for (row, text) in formulas.iter().enumerate() {
-        book.worksheet_mut(0).unwrap().set_cell_formula_at(row as u32, 0, text).unwrap();
+        book.worksheet_mut(0)
+            .unwrap()
+            .set_cell_formula_at(row as u32, 0, text)
+            .unwrap();
     }
     book.calculate().unwrap();
-    assert_eq!([0, 1, 2, 3].map(|row| number(&book, row, 0)), [30.0, 60.0, 20.0, 61.0]);
+    assert_eq!(
+        [0, 1, 2, 3].map(|row| number(&book, row, 0)),
+        [30.0, 60.0, 20.0, 61.0]
+    );
     // They depend on every sheet in between.
-    book.worksheet_mut(2).unwrap().set_cell_value_at(4, 1, 100.0).unwrap();
+    book.worksheet_mut(2)
+        .unwrap()
+        .set_cell_value_at(4, 1, 100.0)
+        .unwrap();
     book.calculate().unwrap();
-    assert_eq!([0, 1, 2, 3].map(|row| number(&book, row, 0)), [110.0, 140.0, 140.0 / 3.0, 141.0]);
+    assert_eq!(
+        [0, 1, 2, 3].map(|row| number(&book, row, 0)),
+        [110.0, 140.0, 140.0 / 3.0, 141.0]
+    );
 }
 
 #[test]
@@ -244,21 +339,36 @@ fn a_table_row_can_build_on_the_row_above() {
         sheet.set_cell_value_at(0, col as u16, name).unwrap();
     }
     let mut table = Table::new(1, "Loan", CellRange::parse("A1:C4").unwrap());
-    table.columns = ["Opening", "Paid", "Closing"].into_iter().zip(1..).map(|(name, id)| TableColumn::new(id, name)).collect();
+    table.columns = ["Opening", "Paid", "Closing"]
+        .into_iter()
+        .zip(1..)
+        .map(|(name, id)| TableColumn::new(id, name))
+        .collect();
     sheet.add_table(table);
     sheet.set_cell_value_at(1, 0, 100.0).unwrap();
     for row in 1..4 {
         if row > 1 {
-            sheet.set_cell_formula_at(row, 0, &format!("=C{row}")).unwrap();
+            sheet
+                .set_cell_formula_at(row, 0, &format!("=C{row}"))
+                .unwrap();
         }
         sheet.set_cell_value_at(row, 1, 10.0).unwrap();
-        sheet.set_cell_formula_at(row, 2, "=[@Opening]-[@Paid]").unwrap();
+        sheet
+            .set_cell_formula_at(row, 2, "=[@Opening]-[@Paid]")
+            .unwrap();
     }
-    sheet.set_cell_formula_at(5, 0, "=SUM(loan[[Opening]:[Closing]])").unwrap();
-    sheet.set_cell_formula_at(6, 0, "=SUM(Loan[[#All],[Paid]:[Closing]])").unwrap();
+    sheet
+        .set_cell_formula_at(5, 0, "=SUM(loan[[Opening]:[Closing]])")
+        .unwrap();
+    sheet
+        .set_cell_formula_at(6, 0, "=SUM(Loan[[#All],[Paid]:[Closing]])")
+        .unwrap();
     let stats = book.calculate().unwrap();
     assert_eq!(stats.circular_references, 0);
-    assert_eq!([1, 2, 3].map(|row| number(&book, row, 2)), [90.0, 80.0, 70.0]);
+    assert_eq!(
+        [1, 2, 3].map(|row| number(&book, row, 2)),
+        [90.0, 80.0, 70.0]
+    );
     assert_eq!([5, 6].map(|row| number(&book, row, 0)), [540.0, 270.0]);
 }
 
@@ -287,7 +397,10 @@ fn details_checked_against_files_saved_by_excel() {
         ("=TEXT(11,\"[<=10]0 \"\"small\"\"\")", "11"),
         ("=TEXT(-9,\"[>-10]0\")", "-9"),
         ("=YEAR(0)*100+MONTH(0)*10+DAY(0)", "190010"),
-        ("=ROUND(YEARFRAC(DATE(2023,3,1),DATE(2025,3,1),1),6)", "2.000912"),
+        (
+            "=ROUND(YEARFRAC(DATE(2023,3,1),DATE(2025,3,1),1),6)",
+            "2.000912",
+        ),
         ("=ERROR.TYPE(STDEV(1))", "2"),
         ("=ERROR.TYPE(MODE(1,2))", "7"),
     ];
@@ -296,7 +409,12 @@ fn details_checked_against_files_saved_by_excel() {
     }
     book.calculate().unwrap();
     for (row, (text, expected)) in cases.iter().enumerate() {
-        let shown = book.worksheet(0).unwrap().get_calculated_value_at(row as u32, 5).unwrap().to_string();
+        let shown = book
+            .worksheet(0)
+            .unwrap()
+            .get_calculated_value_at(row as u32, 5)
+            .unwrap()
+            .to_string();
         assert_eq!(&shown, expected, "{text}");
     }
 }
@@ -306,19 +424,30 @@ fn text_and_formats_come_back_as_they_were() {
     let mut book = Workbook::new();
     book.worksheet_mut(0).unwrap().set_name("Q1");
     let print_area = Some(CellRange::parse("A1:B2").unwrap());
-    book.worksheet_mut(0).unwrap().set_page_setup(PageSetup { print_area, ..PageSetup::default() });
+    book.worksheet_mut(0).unwrap().set_page_setup(PageSetup {
+        print_area,
+        ..PageSetup::default()
+    });
     let sheet = book.worksheet_mut(0).unwrap();
     for (row, text) in ["tax_xl", "_x0041_", "a\r\nb"].into_iter().enumerate() {
         sheet.set_cell_value_at(row as u32, 0, text).unwrap();
-        sheet.set_cell_formula_at(row as u32, 1, &format!("=A{}&\"\"", row + 1)).unwrap();
+        sheet
+            .set_cell_formula_at(row as u32, 1, &format!("=A{}&\"\"", row + 1))
+            .unwrap();
     }
     book.calculate().unwrap();
     let file = save(&book);
-    assert!(part(&file, "xl/workbook.xml").replace("&apos;", "'").contains("'Q1'!$A$1:$B$2"));
+    assert!(part(&file, "xl/workbook.xml")
+        .replace("&apos;", "'")
+        .contains("'Q1'!$A$1:$B$2"));
     let again = XlsxReader::read(Cursor::new(file)).unwrap();
     for (row, text) in ["tax_xl", "_x0041_", "a\r\nb"].into_iter().enumerate() {
         for col in 0..2 {
-            let value = again.worksheet(0).unwrap().get_calculated_value_at(row as u32, col).unwrap();
+            let value = again
+                .worksheet(0)
+                .unwrap()
+                .get_calculated_value_at(row as u32, col)
+                .unwrap();
             assert_eq!(value.to_string(), text);
         }
     }
@@ -335,12 +464,17 @@ fn line_breaks_in_headings_and_sheet_names_stay() {
     let mut table = Table::new(1, "Costs", CellRange::parse("A1:A3").unwrap());
     table.columns = vec![TableColumn::new(1, "Amount\n(USD)")];
     sheet.add_table(table);
-    sheet.set_cell_formula_at(0, 2, "=SUM(Costs[Amount\n(USD)])").unwrap();
+    sheet
+        .set_cell_formula_at(0, 2, "=SUM(Costs[Amount\n(USD)])")
+        .unwrap();
     let file = save(&book);
     assert!(part(&file, "xl/tables/table1.xml").contains("Amount_x000a_(USD)"));
     let mut again = XlsxReader::read(Cursor::new(file)).unwrap();
     again.calculate().unwrap();
     let sheet = again.worksheet(0).unwrap();
     assert_eq!(sheet.name(), "Costs\n2026");
-    assert_eq!(sheet.get_calculated_value_at(0, 2).unwrap().to_string(), "42");
+    assert_eq!(
+        sheet.get_calculated_value_at(0, 2).unwrap().to_string(),
+        "42"
+    );
 }

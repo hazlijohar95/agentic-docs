@@ -215,7 +215,7 @@ fn verify_hmac(
     secret_key: &[u8],
     encrypted_package: &[u8],
 ) -> CryptoResult<()> {
-    let block_size = d.key_data.block_size as usize;
+    let block_size = d.key_data.block_size;
     let iv_hmac_key = derive_iv_from_salt(
         &d.key_data.salt_value,
         &BLK_DATA_INTEGRITY_KEY,
@@ -1165,7 +1165,7 @@ fn build_primary_transform() -> Vec<u8> {
 /// the `base64` crate for a few thousand bytes per file.
 fn encode_base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     let mut i = 0;
     while i + 3 <= bytes.len() {
         let n =

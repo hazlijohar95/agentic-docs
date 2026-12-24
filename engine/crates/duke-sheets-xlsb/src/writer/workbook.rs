@@ -306,7 +306,6 @@ fn write_builtin_name_record<W: Write>(
     rw.write_record(records::BRT_NAME, &payload)
 }
 
-
 fn format_print_area_formula(sheet_name: &str, range: &duke_sheets_core::CellRange) -> String {
     let quoted = duke_sheets_formula::sheets::quoted(sheet_name);
     let start_col = CellAddress::column_to_letters(range.start.col);

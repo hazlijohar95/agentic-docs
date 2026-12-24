@@ -15,8 +15,8 @@ use duke_sheets_core::validation::{
 };
 use duke_sheets_core::worksheet::{Selection, SheetProtection};
 use duke_sheets_core::{
-    CellAddress, CellComment, CellError, CellRange, CellValue, ExternalBook, ExternalSheet, Hyperlink,
-    ProtectedRange, Style, Workbook, WorkbookProtection, Worksheet,
+    CellAddress, CellComment, CellError, CellRange, CellValue, ExternalBook, ExternalSheet,
+    Hyperlink, ProtectedRange, Style, Workbook, WorkbookProtection, Worksheet,
 };
 
 use crate::biff::formula::token_parser::ParsedToken;
@@ -293,11 +293,15 @@ fn decode_path(path: &str) -> String {
 
 /// A CRN record: remembered values of some cells in a row of a linked workbook.
 fn read_external_cells(data: &[u8], sheet: &mut ExternalSheet) {
-    let [last_col, first_col, row_low, row_high, values @ ..] = data else { return };
+    let [last_col, first_col, row_low, row_high, values @ ..] = data else {
+        return;
+    };
     let row = u32::from(u16::from_le_bytes([*row_low, *row_high]));
     let mut offset = 0;
     for col in u16::from(*first_col)..=u16::from(*last_col) {
-        let Some(&kind) = values.get(offset) else { return };
+        let Some(&kind) = values.get(offset) else {
+            return;
+        };
         offset += 1;
         let value = if kind == 0x02 {
             match read_unicode_string(values, &mut offset) {
@@ -305,7 +309,10 @@ fn read_external_cells(data: &[u8], sheet: &mut ExternalSheet) {
                 Err(_) => return,
             }
         } else {
-            let Some(bytes) = values.get(offset..offset + 8).and_then(|bytes| <[u8; 8]>::try_from(bytes).ok()) else {
+            let Some(bytes) = values
+                .get(offset..offset + 8)
+                .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
+            else {
                 return;
             };
             offset += 8;
@@ -507,7 +514,10 @@ impl XlsReader {
                                 target: decode_path(path),
                                 sheets: sheets
                                     .iter()
-                                    .map(|name| ExternalSheet { name: name.clone(), ..ExternalSheet::default() })
+                                    .map(|name| ExternalSheet {
+                                        name: name.clone(),
+                                        ..ExternalSheet::default()
+                                    })
                                     .collect(),
                                 ..ExternalBook::default()
                             });
@@ -519,8 +529,12 @@ impl XlsReader {
                 records::XCT if in_globals && rec.data.len() >= 4 => {
                     external_sheet = usize::from(u16::from_le_bytes([rec.data[2], rec.data[3]]));
                 }
-                records::CRN if in_globals && matches!(supbooks.last(), Some(SupBook::External { .. })) => {
-                    let sheet = external_books.last_mut().and_then(|book| book.sheets.get_mut(external_sheet));
+                records::CRN
+                    if in_globals && matches!(supbooks.last(), Some(SupBook::External { .. })) =>
+                {
+                    let sheet = external_books
+                        .last_mut()
+                        .and_then(|book| book.sheets.get_mut(external_sheet));
                     if let Some(sheet) = sheet {
                         read_external_cells(&rec.data, sheet);
                     }
@@ -703,8 +717,15 @@ impl XlsReader {
 
         // Names count every tab, the workbook only its worksheets.
         let worksheet_of = |tab: usize| {
-            let before = sheets.iter().take(tab).filter(|sheet| sheet.sheet_type == 0).count();
-            sheets.get(tab).is_some_and(|sheet| sheet.sheet_type == 0).then_some(before)
+            let before = sheets
+                .iter()
+                .take(tab)
+                .filter(|sheet| sheet.sheet_type == 0)
+                .count();
+            sheets
+                .get(tab)
+                .is_some_and(|sheet| sheet.sheet_type == 0)
+                .then_some(before)
         };
         for (record, hidden) in formula_ctx.names.iter().zip(hidden_names) {
             let scope = match record.sheet_idx {
@@ -892,7 +913,8 @@ impl XlsReader {
                             master_col,
                         } => {
                             pending_shared.push((cell_row, cell_col, master_row, master_col));
-                            pending_formula_cell = awaits_text(&rec.data).then_some((cell_row, cell_col));
+                            pending_formula_cell =
+                                awaits_text(&rec.data).then_some((cell_row, cell_col));
                         }
                         FormulaResult::TablePending {
                             cell_row,
@@ -901,7 +923,8 @@ impl XlsReader {
                             master_col,
                         } => {
                             pending_table_cells.push((cell_row, cell_col, master_row, master_col));
-                            pending_formula_cell = awaits_text(&rec.data).then_some((cell_row, cell_col));
+                            pending_formula_cell =
+                                awaits_text(&rec.data).then_some((cell_row, cell_col));
                         }
                     }
                 }
@@ -918,26 +941,49 @@ impl XlsReader {
                     {
                         // Cells name the one the record follows, which needn't be the
                         // first of the range.
-                        let master = pending_shared.last().map_or((master_row, master_col), |cell| (cell.2, cell.3));
+                        let master = pending_shared
+                            .last()
+                            .map_or((master_row, master_col), |cell| (cell.2, cell.3));
                         shared_formulas.insert((master_row, master_col), token_data.clone());
                         shared_formulas.insert(master, token_data.clone());
-                        for (cell_row, cell_col, ..) in pending_shared.extract_if(.., |cell| (cell.2, cell.3) == master) {
-                            Self::backfill_shared_formula(ws, cell_row, cell_col, &token_data, formula_ctx)?;
+                        let (ready, waiting) = pending_shared
+                            .into_iter()
+                            .partition::<Vec<_>, _>(|cell| (cell.2, cell.3) == master);
+                        pending_shared = waiting;
+                        for (cell_row, cell_col, ..) in ready {
+                            Self::backfill_shared_formula(
+                                ws,
+                                cell_row,
+                                cell_col,
+                                &token_data,
+                                formula_ctx,
+                            )?;
                         }
                     }
                 }
                 records::ARRAY => {
                     // Parse array formula and store for tExp resolution.
                     // ARRAY record: Ref8U(6) + options(2) + reserved(4) + cce(2) + rgce + rgcb
-                    if let Some((range, token_data, extra_data)) = Self::parse_array_record(&rec.data) {
+                    if let Some((range, token_data, extra_data)) =
+                        Self::parse_array_record(&rec.data)
+                    {
                         array_ranges.push(range);
                         let (master_row, master_col) = (range.start.row as u16, range.start.col);
                         let key = (master_row, master_col);
                         array_formulas.insert(key, (token_data.clone(), extra_data.clone()));
 
-                        for (cell_row, cell_col, ..) in pending_shared.extract_if(.., |cell| (cell.2, cell.3) == key) {
+                        let (ready, waiting) = pending_shared
+                            .into_iter()
+                            .partition::<Vec<_>, _>(|cell| (cell.2, cell.3) == key);
+                        pending_shared = waiting;
+                        for (cell_row, cell_col, ..) in ready {
                             Self::backfill_array_formula(
-                                ws, cell_row, cell_col, &token_data, &extra_data, formula_ctx,
+                                ws,
+                                cell_row,
+                                cell_col,
+                                &token_data,
+                                &extra_data,
+                                formula_ctx,
                             )?;
                         }
                     }
@@ -1175,7 +1221,10 @@ impl XlsReader {
         // Every cell of an array formula has a FORMULA record of its own. Only the first
         // one keeps the formula; the rest are its result.
         for range in array_ranges {
-            let (rows, cols) = (range.end.row - range.start.row + 1, range.end.col - range.start.col + 1);
+            let (rows, cols) = (
+                range.end.row - range.start.row + 1,
+                range.end.col - range.start.col + 1,
+            );
             ws.restore_spill(range.start, rows, cols);
         }
 
@@ -3142,7 +3191,12 @@ impl XlsReader {
         }
 
         if let Some(payload) = Self::image_payload_from_node(node, blip_store) {
-            return Some(Self::top_level_image(node, payload, parsed.as_ref(), metrics));
+            return Some(Self::top_level_image(
+                node,
+                payload,
+                parsed.as_ref(),
+                metrics,
+            ));
         }
 
         let parsed = parsed?;
@@ -3360,13 +3414,7 @@ impl XlsReader {
 
         matches!(
             object_type,
-            ot::LINE
-                | ot::RECTANGLE
-                | ot::OVAL
-                | ot::ARC
-                | ot::TEXT
-                | ot::POLYGON
-                | ot::OFFICE_ART
+            ot::LINE | ot::RECTANGLE | ot::OVAL | ot::ARC | ot::TEXT | ot::POLYGON | ot::OFFICE_ART
         )
     }
 
@@ -4738,13 +4786,28 @@ mod tests {
             continue_offsets: Vec::new(),
         };
         let types = [
-            records::BOF, records::NUMBER, records::BOF, records::NUMBER, records::NUMBER, records::EOF, records::RK,
-            records::EOF, records::BOF, records::LABEL, records::EOF,
+            records::BOF,
+            records::NUMBER,
+            records::BOF,
+            records::NUMBER,
+            records::NUMBER,
+            records::EOF,
+            records::RK,
+            records::EOF,
+            records::BOF,
+            records::LABEL,
+            records::EOF,
         ];
         let all: Vec<BiffRecord> = types.into_iter().map(record).collect();
         let sheets = XlsReader::split_sheet_records(&all).unwrap();
-        let kept: Vec<Vec<u16>> = sheets.iter().map(|sheet| sheet.iter().map(|rec| rec.record_type).collect()).collect();
-        assert_eq!(kept, [vec![records::NUMBER, records::RK], vec![records::LABEL]]);
+        let kept: Vec<Vec<u16>> = sheets
+            .iter()
+            .map(|sheet| sheet.iter().map(|rec| rec.record_type).collect())
+            .collect();
+        assert_eq!(
+            kept,
+            [vec![records::NUMBER, records::RK], vec![records::LABEL]]
+        );
     }
 
     #[test]
@@ -4800,7 +4863,12 @@ mod tests {
         assert_eq!(sheet.get_formula_at(0, 2), Some("=A1:A2*10"));
         assert_eq!(sheet.get_formula_at(1, 2), None);
         assert_eq!(sheet.get_spill_source(1, 2), Some((0, 2)));
-        assert_eq!(sheet.get_calculated_value_at(1, 2).and_then(CellValue::as_number), Some(20.0));
+        assert_eq!(
+            sheet
+                .get_calculated_value_at(1, 2)
+                .and_then(CellValue::as_number),
+            Some(20.0)
+        );
     }
 
     /// Excel emits header-only FBSE placeholders (e.g. when it
@@ -5383,7 +5451,7 @@ mod tests {
         for _ in 0..20_000 {
             let mut outer = Vec::with_capacity(nested.len() + 8);
             OfficeArtRecordHeader::container(rec_type::DG_CONTAINER, 0, nested.len() as u32)
-            .write_to(&mut outer);
+                .write_to(&mut outer);
             outer.extend_from_slice(&nested);
             nested = outer;
         }

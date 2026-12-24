@@ -475,9 +475,9 @@ fn normalize(pivot: &mut PivotTable) -> Result<()> {
             "sort order",
         )?;
         if axis.sort.starts_with("value")
-            && !axis
+            && axis
                 .sort_measure
-                .is_some_and(|measure| measure < pivot.values.len())
+                .is_none_or(|measure| measure >= pivot.values.len())
         {
             return Err(fail("Value sorting requires a valid measure"));
         }
@@ -1248,12 +1248,8 @@ fn axis_entries(
             } else {
                 field.subtotal_functions.iter().cloned().map(Some).collect()
             };
-            if parent
-                && ((row_axis && pivot.layout != "tabular") || subtotal || collapsed)
-                && ((!subtotal && row_axis && pivot.layout != "tabular")
-                    || pivot.subtotals_position == "top"
-                    || collapsed
-                    || (row_axis && pivot.layout != "tabular"))
+            let own_line = row_axis && pivot.layout != "tabular";
+            if parent && (own_line || collapsed || (subtotal && pivot.subtotals_position == "top"))
             {
                 if (subtotal && pivot.subtotals_position == "top") || collapsed {
                     for function in &functions {
@@ -2301,7 +2297,7 @@ fn render(pivot: &mut PivotTable, date1904: bool) -> Result<()> {
                 } else if column.kind == "grand" {
                     if depth == 0 {
                         if pivot.values.len() == 1 || values_on_rows {
-                            format!("Grand Total")
+                            "Grand Total".to_string()
                         } else {
                             "Grand Total".into()
                         }

@@ -39,7 +39,7 @@ fn save_with_password_default_profile_round_trips() {
         .expect("open with password");
     let ws = opened.worksheet(0).unwrap();
     assert_eq!(
-        ws.get_value("A1").unwrap().as_string().as_deref(),
+        ws.get_value("A1").unwrap().as_string(),
         Some("round-trip via save_with")
     );
     assert_eq!(ws.get_value("B1").unwrap().as_number(), Some(7.5));
@@ -68,8 +68,7 @@ fn save_with_explicit_agile_profile_round_trips() {
             .unwrap()
             .get_value("A1")
             .unwrap()
-            .as_string()
-            .as_deref(),
+            .as_string(),
         Some("round-trip via save_with")
     );
 }
@@ -113,8 +112,14 @@ fn save_with_wrong_password_on_open_yields_bad_password() {
     // Sanity: the underlying XLSX layer surfaces BadPassword, even if
     // the duke-sheets error layer flattens it.
     let bytes = std::fs::read(&path).unwrap();
-    let err =
-        duke_sheets::XlsxReader::read_bytes_with(&bytes, &duke_sheets::XlsxReadOptions { password: Some("nope".to_string()), ..Default::default() }).unwrap_err();
+    let err = duke_sheets::XlsxReader::read_bytes_with(
+        &bytes,
+        &duke_sheets::XlsxReadOptions {
+            password: Some("nope".to_string()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
     assert!(matches!(err, XlsxError::BadPassword));
 }
 
@@ -146,8 +151,14 @@ fn open_with_tampered_envelope_default_rejects_via_integrity_check() {
     tamper_encrypted_package_byte(&path);
 
     let bytes = std::fs::read(&path).unwrap();
-    let xlsx_err = duke_sheets::XlsxReader::read_bytes_with(&bytes, &duke_sheets::XlsxReadOptions { password: Some(PASSWORD.to_string()), ..Default::default() })
-        .expect_err("tampered envelope must fail integrity check");
+    let xlsx_err = duke_sheets::XlsxReader::read_bytes_with(
+        &bytes,
+        &duke_sheets::XlsxReadOptions {
+            password: Some(PASSWORD.to_string()),
+            ..Default::default()
+        },
+    )
+    .expect_err("tampered envelope must fail integrity check");
     assert!(
         matches!(xlsx_err, XlsxError::IntegrityCheckFailed),
         "expected IntegrityCheckFailed, got {xlsx_err:?}"

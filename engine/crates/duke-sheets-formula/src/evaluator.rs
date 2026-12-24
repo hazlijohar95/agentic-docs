@@ -2,12 +2,12 @@
 //!
 //! Evaluates formula ASTs to produce values.
 
+use crate::array::{combine, from_stored, Grid, SparseArray, View};
 use crate::ast::{
-    BinaryOperator, CellReference, ExternalReference, FormulaExpr, RangeReference, StructuredRefSpecifier,
-    StructuredReference, UnaryOperator,
+    BinaryOperator, CellReference, ExternalReference, FormulaExpr, RangeReference,
+    StructuredRefSpecifier, StructuredReference, UnaryOperator,
 };
 use crate::error::{FormulaError, FormulaResult};
-use crate::array::{combine, from_stored, Grid, SparseArray, View};
 use crate::functions::criteria::Pattern;
 use crate::functions::logical::{eval_ifs_condition, switch_values_match};
 use crate::functions::lookup::to_i64_trunc;
@@ -185,7 +185,9 @@ impl From<FormulaValue> for CellValue {
             FormulaValue::String(s) => CellValue::String(s.into()),
             FormulaValue::Boolean(b) => CellValue::Boolean(b),
             FormulaValue::Error(e) => CellValue::Error(e),
-            FormulaValue::Array { .. } | FormulaValue::Sparse(_) => CellValue::Error(CellError::Value),
+            FormulaValue::Array { .. } | FormulaValue::Sparse(_) => {
+                CellValue::Error(CellError::Value)
+            }
             FormulaValue::Lambda(_) => CellValue::Error(CellError::Calc),
         }
     }
@@ -340,13 +342,21 @@ impl<'a> EvaluationContext<'a> {
             if data.len() == rows && data.width() == cols {
                 FormulaValue::Array { data, source }
             } else {
-                FormulaValue::Sparse(Box::new(SparseArray { data, rows, cols, source }))
+                FormulaValue::Sparse(Box::new(SparseArray {
+                    data,
+                    rows,
+                    cols,
+                    source,
+                }))
             }
         };
         if let Some(data) = self.eval_cache.and_then(|cache| cache.ranges.get(&source)) {
             return value(data.clone(), source);
         }
-        let Some(worksheet) = self.workbook.and_then(|workbook| workbook.worksheet(source.sheet)) else {
+        let Some(worksheet) = self
+            .workbook
+            .and_then(|workbook| workbook.worksheet(source.sheet))
+        else {
             return FormulaValue::Error(CellError::Ref);
         };
         let (stored_rows, stored_cols) = if rows * cols <= READ_WHOLE {
@@ -361,7 +371,11 @@ impl<'a> EvaluationContext<'a> {
         let data: Vec<Vec<FormulaValue>> = (0..stored_rows as u32)
             .map(|row| {
                 (0..stored_cols as u16)
-                    .map(|col| worksheet.get_value_at_ref(source.start_row + row, source.start_col + col).into())
+                    .map(|col| {
+                        worksheet
+                            .get_value_at_ref(source.start_row + row, source.start_col + col)
+                            .into()
+                    })
                     .collect()
             })
             .collect();
@@ -377,8 +391,13 @@ impl<'a> EvaluationContext<'a> {
         if source.rows() > 1 || source.cols() > 1 {
             return self.read_range(source);
         }
-        match self.workbook.and_then(|workbook| workbook.worksheet(source.sheet)) {
-            Some(worksheet) => worksheet.get_value_at_ref(source.start_row, source.start_col).into(),
+        match self
+            .workbook
+            .and_then(|workbook| workbook.worksheet(source.sheet))
+        {
+            Some(worksheet) => worksheet
+                .get_value_at_ref(source.start_row, source.start_col)
+                .into(),
             None => FormulaValue::Error(CellError::Ref),
         }
     }
@@ -398,7 +417,12 @@ impl<'a> EvaluationContext<'a> {
         let Some(sheet) = find() else {
             return FormulaValue::Error(CellError::Ref);
         };
-        let cell = |row: u32, col: u16| sheet.cells.get(&(row, col)).map_or(FormulaValue::Empty, FormulaValue::from);
+        let cell = |row: u32, col: u16| {
+            sheet
+                .cells
+                .get(&(row, col))
+                .map_or(FormulaValue::Empty, FormulaValue::from)
+        };
         let area = &reference.area;
         let (rows, cols) = (area.row_count() as usize, area.col_count() as usize);
         if rows == 1 && cols == 1 {
@@ -406,15 +430,27 @@ impl<'a> EvaluationContext<'a> {
         }
         // One blank row and column after the last ones stand for the rest.
         let stored = sheet.stored(area);
-        let (last_row, last_col) = ((stored.end.row + 1).min(area.end.row), (stored.end.col + 1).min(area.end.col));
+        let (last_row, last_col) = (
+            (stored.end.row + 1).min(area.end.row),
+            (stored.end.col + 1).min(area.end.col),
+        );
         let data: Vec<Vec<FormulaValue>> = (area.start.row..=last_row)
-            .map(|row| (area.start.col..=last_col).map(|col| cell(row, col)).collect())
+            .map(|row| {
+                (area.start.col..=last_col)
+                    .map(|col| cell(row, col))
+                    .collect()
+            })
             .collect();
         let data = Grid::from(data);
         if data.len() == rows && data.width() == cols {
             FormulaValue::Array { data, source: None }
         } else {
-            FormulaValue::Sparse(Box::new(SparseArray { data, rows, cols, source: None }))
+            FormulaValue::Sparse(Box::new(SparseArray {
+                data,
+                rows,
+                cols,
+                source: None,
+            }))
         }
     }
 
@@ -437,18 +473,30 @@ impl<'a> EvaluationContext<'a> {
             return self.named_formula(name);
         }
         let names = &self.external_book(book)?.names;
-        let (_, refers_to) = names.iter().find(|(known, _)| known.eq_ignore_ascii_case(name))?;
+        let (_, refers_to) = names
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(name))?;
         let text = refers_to.trim_start_matches('=');
-        Some(crate::parser::parse_formula(&format!("={text}")).map(|formula| match formula {
-            FormulaExpr::CellRef(CellReference { sheet, address }) => {
-                let area = CellRange::new(address, address);
-                FormulaExpr::ExternalRef(ExternalReference { book: book.to_string(), sheet, area })
-            }
-            FormulaExpr::RangeRef(RangeReference { sheet, range }) => {
-                FormulaExpr::ExternalRef(ExternalReference { book: book.to_string(), sheet, area: range })
-            }
-            other => other,
-        }))
+        Some(
+            crate::parser::parse_formula(&format!("={text}")).map(|formula| match formula {
+                FormulaExpr::CellRef(CellReference { sheet, address }) => {
+                    let area = CellRange::new(address, address);
+                    FormulaExpr::ExternalRef(ExternalReference {
+                        book: book.to_string(),
+                        sheet,
+                        area,
+                    })
+                }
+                FormulaExpr::RangeRef(RangeReference { sheet, range }) => {
+                    FormulaExpr::ExternalRef(ExternalReference {
+                        book: book.to_string(),
+                        sheet,
+                        area: range,
+                    })
+                }
+                other => other,
+            }),
+        )
     }
 
     /// The formula a defined name stands for, or `None` if there is no such name.
@@ -486,13 +534,18 @@ impl<'a> EvaluationContext<'a> {
         use StructuredRefSpecifier::{All, Data, Headers, ThisRow, Totals};
 
         let workbook = self.workbook.ok_or_else(|| {
-            FormulaError::InvalidReference("No workbook context for structured reference".to_string())
+            FormulaError::InvalidReference(
+                "No workbook context for structured reference".to_string(),
+            )
         })?;
         // An unqualified reference such as [Column] means the table around this cell.
         let (table, sheet) = self.find_table(workbook, reference)?;
         let area = &table.reference;
         let (start_col, end_col) = reference.columns(table).ok_or_else(|| {
-            FormulaError::InvalidReference(format!("Column not found in table '{}'", table.display_name))
+            FormulaError::InvalidReference(format!(
+                "Column not found in table '{}'",
+                table.display_name
+            ))
         })?;
 
         let has = |specifier| reference.specifiers.contains(&specifier);
@@ -503,13 +556,17 @@ impl<'a> EvaluationContext<'a> {
         let data = has(Data) || has(All) || reference.specifiers.is_empty();
         let (start_row, end_row) = if has(ThisRow) {
             if reference.column.is_none() {
-                return Err(FormulaError::InvalidReference("#This Row requires a column specifier".to_string()));
+                return Err(FormulaError::InvalidReference(
+                    "#This Row requires a column specifier".to_string(),
+                ));
             }
             if !(data_start..=data_end).contains(&self.current_row) {
                 return Ok(Err(CellError::Value));
             }
             (self.current_row, self.current_row)
-        } else if (headers && !data && table.header_row_count == 0) || (totals && !data && table.totals_row_count == 0) {
+        } else if (headers && !data && table.header_row_count == 0)
+            || (totals && !data && table.totals_row_count == 0)
+        {
             return Ok(Err(CellError::Ref));
         } else {
             match (headers, data, totals) {
@@ -539,12 +596,20 @@ impl<'a> EvaluationContext<'a> {
         let cells = self.structured_reference(reference).ok()?.ok()?;
         Some(FormulaExpr::RangeRef(RangeReference {
             sheet: Some(self.workbook?.worksheet(cells.sheet)?.name().to_string()),
-            range: CellRange::from_indices(cells.start_row, cells.start_col, cells.end_row, cells.end_col),
+            range: CellRange::from_indices(
+                cells.start_row,
+                cells.start_col,
+                cells.end_row,
+                cells.end_col,
+            ),
         }))
     }
 
     /// Resolve a structured table reference to a formula value.
-    pub fn resolve_structured_ref(&self, reference: &StructuredReference) -> FormulaResult<FormulaValue> {
+    pub fn resolve_structured_ref(
+        &self,
+        reference: &StructuredReference,
+    ) -> FormulaResult<FormulaValue> {
         Ok(match self.structured_reference(reference)? {
             Ok(source) => self.read(source),
             Err(error) => FormulaValue::Error(error),
@@ -626,7 +691,9 @@ pub fn evaluate(expr: &FormulaExpr, ctx: &EvaluationContext) -> FormulaResult<Fo
             Some(value) => Ok(value.clone()),
             None => match ctx.resolve_named_range(name)? {
                 // A built-in passed as a function: BYROW(A1:C9, SUM).
-                FormulaValue::Error(CellError::Name) if crate::functions::registry().get(name).is_some() => {
+                FormulaValue::Error(CellError::Name)
+                    if crate::functions::registry().get(name).is_some() =>
+                {
                     Ok(FormulaValue::Lambda(Arc::new(Lambda::built_in(name))))
                 }
                 value => Ok(value),
@@ -680,10 +747,17 @@ pub fn evaluate(expr: &FormulaExpr, ctx: &EvaluationContext) -> FormulaResult<Fo
 }
 
 /// Call a LAMBDA with unevaluated arguments.
-fn call_value(callee: &FormulaValue, args: &[FormulaExpr], ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
+fn call_value(
+    callee: &FormulaValue,
+    args: &[FormulaExpr],
+    ctx: &EvaluationContext,
+) -> FormulaResult<FormulaValue> {
     match callee {
         FormulaValue::Lambda(lambda) => {
-            let args = args.iter().map(|arg| evaluate(arg, ctx)).collect::<Result<_, _>>()?;
+            let args = args
+                .iter()
+                .map(|arg| evaluate(arg, ctx))
+                .collect::<Result<_, _>>()?;
             lambda.call(args, ctx)
         }
         FormulaValue::Error(error) => Ok(FormulaValue::Error(*error)),
@@ -798,7 +872,8 @@ fn evaluate_binary_op(
 
     if is_array(&left_val) || is_array(&right_val) {
         return Ok(combine(&[&left_val, &right_val], |cells| {
-            apply_scalar_binary_op(op, cells[0], cells[1]).unwrap_or(FormulaValue::Error(CellError::Value))
+            apply_scalar_binary_op(op, cells[0], cells[1])
+                .unwrap_or(FormulaValue::Error(CellError::Value))
         }));
     }
 
@@ -886,7 +961,10 @@ fn evaluate_unary_op(
     operand: &FormulaExpr,
     ctx: &EvaluationContext,
 ) -> FormulaResult<FormulaValue> {
-    if matches!(op, UnaryOperator::SpillRange | UnaryOperator::ImplicitIntersection) {
+    if matches!(
+        op,
+        UnaryOperator::SpillRange | UnaryOperator::ImplicitIntersection
+    ) {
         // Both work on the reference rather than on the values in it.
         return match reference::resolve(operand, ctx) {
             Some(Ok(_)) => {
@@ -904,11 +982,13 @@ fn evaluate_unary_op(
             // `@` on a computed array keeps its first value.
             None => {
                 let value = evaluate(operand, ctx)?;
-                Ok(if op == UnaryOperator::ImplicitIntersection && is_array(&value) {
-                    View::new(&value).at(0, 0).clone()
-                } else {
-                    value
-                })
+                Ok(
+                    if op == UnaryOperator::ImplicitIntersection && is_array(&value) {
+                        View::new(&value).at(0, 0).clone()
+                    } else {
+                        value
+                    },
+                )
             }
         };
     }
@@ -920,7 +1000,9 @@ fn evaluate_unary_op(
     let apply = |value: &FormulaValue| match op {
         UnaryOperator::Negate => negate_scalar_value(value),
         // Unary plus turns text and booleans into numbers where it can.
-        UnaryOperator::Plus => value.as_number().map_or_else(|| value.clone(), FormulaValue::Number),
+        UnaryOperator::Plus => value
+            .as_number()
+            .map_or_else(|| value.clone(), FormulaValue::Number),
         UnaryOperator::Percent => match (value.get_error(), value.as_number()) {
             (Some(error), _) => FormulaValue::Error(error),
             (None, Some(number)) => FormulaValue::Number(number / 100.0),
@@ -1007,14 +1089,26 @@ impl Operand {
     }
 
     /// Position of `wanted` in this row or column.
-    fn find(&self, wanted: &FormulaValue, mode: Mode, last_first: bool, ctx: &EvaluationContext) -> Option<usize> {
+    fn find(
+        &self,
+        wanted: &FormulaValue,
+        mode: Mode,
+        last_first: bool,
+        ctx: &EvaluationContext,
+    ) -> Option<usize> {
         let mode = match wanted {
-            FormulaValue::String(text) if mode == Mode::Wildcard && Pattern::has_wildcard_syntax(text) => mode,
+            FormulaValue::String(text)
+                if mode == Mode::Wildcard && Pattern::has_wildcard_syntax(text) =>
+            {
+                mode
+            }
             _ if mode == Mode::Wildcard => Mode::Exact,
             _ => mode,
         };
         match self {
-            Self::Reference(source) if mode == Mode::Exact && !last_first => find_in_reference(wanted, source, ctx),
+            Self::Reference(source) if mode == Mode::Exact && !last_first => {
+                find_in_reference(wanted, source, ctx)
+            }
             Self::Reference(source) => {
                 let values = ctx.read_range(source.clone());
                 find(wanted, &View::new(&values), mode, last_first)
@@ -1025,7 +1119,11 @@ impl Operand {
 }
 
 /// MATCH, XMATCH, VLOOKUP, HLOOKUP and XLOOKUP.
-fn evaluate_lookup(name: &str, args: &[FormulaExpr], ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
+fn evaluate_lookup(
+    name: &str,
+    args: &[FormulaExpr],
+    ctx: &EvaluationContext,
+) -> FormulaResult<FormulaValue> {
     let error = |error: CellError| Ok(FormulaValue::Error(error));
     let wanted = evaluate(&args[0], ctx)?;
     if let Some(e) = wanted.get_error() {
@@ -1044,7 +1142,10 @@ fn evaluate_lookup(name: &str, args: &[FormulaExpr], ctx: &EvaluationContext) ->
             None | Some(FormulaExpr::Empty) => Ok(default),
             Some(arg) => match evaluate(arg, ctx)? {
                 FormulaValue::Error(error) => Err(error),
-                value => value.as_number().or_else(|| value.as_bool().map(f64::from)).ok_or(CellError::Value),
+                value => value
+                    .as_number()
+                    .or_else(|| value.as_bool().map(f64::from))
+                    .ok_or(CellError::Value),
             },
         })
     };
@@ -1060,7 +1161,11 @@ fn evaluate_lookup(name: &str, args: &[FormulaExpr], ctx: &EvaluationContext) ->
                 Err(e) => return error(e),
             };
             if rows != 1 && cols != 1 {
-                return error(if name == "MATCH" { CellError::Na } else { CellError::Value });
+                return error(if name == "MATCH" {
+                    CellError::Na
+                } else {
+                    CellError::Value
+                });
             }
             let mode = match (name, match_type) {
                 ("MATCH", 0) | (_, 2) if name == "MATCH" || match_type == 2 => Mode::Wildcard,
@@ -1086,7 +1191,11 @@ fn evaluate_lookup(name: &str, args: &[FormulaExpr], ctx: &EvaluationContext) ->
                 Err(e) => return error(e),
             };
             let vertical = name == "VLOOKUP";
-            let keys = if vertical { table.line(None, Some(0)) } else { table.line(Some(0), None) };
+            let keys = if vertical {
+                table.line(None, Some(0))
+            } else {
+                table.line(Some(0), None)
+            };
             let width = if vertical { cols } else { rows };
             let look_up = |wanted: &FormulaValue, index: &FormulaValue| {
                 if let Some(e) = wanted.get_error().or(index.get_error()) {
@@ -1128,12 +1237,17 @@ fn evaluate_lookup(name: &str, args: &[FormulaExpr], ctx: &EvaluationContext) ->
             };
             let (result_rows, result_cols) = results.dims();
             let vertical = cols == 1 && result_rows == rows;
-            if !vertical && !(rows == 1 && result_cols == cols) {
+            let horizontal = rows == 1 && result_cols == cols;
+            if !vertical && !horizontal {
                 return error(CellError::Value);
             }
             let look_up = |wanted: &FormulaValue| -> Option<FormulaValue> {
                 let at = table.find(wanted, mode, search == -1.0, ctx)?;
-                let line = if vertical { results.line(Some(at), None) } else { results.line(None, Some(at)) };
+                let line = if vertical {
+                    results.line(Some(at), None)
+                } else {
+                    results.line(None, Some(at))
+                };
                 Some(line.into_value(ctx))
             };
             let missing = || match args.get(3) {
@@ -1152,7 +1266,10 @@ fn evaluate_lookup(name: &str, args: &[FormulaExpr], ctx: &EvaluationContext) ->
     }
 }
 
-fn for_each_value(value: &FormulaValue, mut f: impl FnMut(&FormulaValue) -> FormulaValue) -> FormulaValue {
+fn for_each_value(
+    value: &FormulaValue,
+    mut f: impl FnMut(&FormulaValue) -> FormulaValue,
+) -> FormulaValue {
     if !is_array(value) {
         return f(value);
     }
@@ -1181,9 +1298,8 @@ fn evaluate_external_function(
     }
 
     match ctx.external_fn {
-        Some(handler) => handler(book, name, &arg_strings).ok_or_else(|| {
-            FormulaError::ExternalFunctionUnresolved(format!("[{book}]!{name}"))
-        }),
+        Some(handler) => handler(book, name, &arg_strings)
+            .ok_or_else(|| FormulaError::ExternalFunctionUnresolved(format!("[{book}]!{name}"))),
         None => Err(FormulaError::ExternalFunctionUnresolved(format!(
             "[{book}]!{name}"
         ))),
@@ -1256,7 +1372,9 @@ fn evaluate_function(
     match lookup_name {
         "IF" => return evaluate_if(args, ctx),
         "IFERROR" => return evaluate_if_error(args, ctx, FormulaValue::is_error),
-        "IFNA" => return evaluate_if_error(args, ctx, |value| value.get_error() == Some(CellError::Na)),
+        "IFNA" => {
+            return evaluate_if_error(args, ctx, |value| value.get_error() == Some(CellError::Na))
+        }
         "IFS" => return evaluate_ifs(args, ctx),
         "SWITCH" => return evaluate_switch(args, ctx),
         "CHOOSE" => return evaluate_choose(args, ctx),
@@ -1266,7 +1384,9 @@ fn evaluate_function(
         "MAP" | "REDUCE" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" => {
             return lambda::evaluate_with_lambda(lookup_name, args, ctx);
         }
-        "MATCH" | "XMATCH" | "VLOOKUP" | "HLOOKUP" | "XLOOKUP" => return evaluate_lookup(lookup_name, args, ctx),
+        "MATCH" | "XMATCH" | "VLOOKUP" | "HLOOKUP" | "XLOOKUP" => {
+            return evaluate_lookup(lookup_name, args, ctx)
+        }
         "AREAS" => return evaluate_areas(args, ctx),
         // FORMULATEXT needs the cell, not its value.
         "FORMULATEXT" => return evaluate_formulatext(args, ctx),
@@ -1298,7 +1418,12 @@ fn evaluate_function(
                 return Ok(result);
             }
         }
-        "ISREF" => return Ok(FormulaValue::Boolean(matches!(reference::resolve(&args[0], ctx), Some(Ok(_))))),
+        "ISREF" => {
+            return Ok(FormulaValue::Boolean(matches!(
+                reference::resolve(&args[0], ctx),
+                Some(Ok(_))
+            )))
+        }
         "SUMIF" | "AVERAGEIF" if args.len() == 3 => {
             if let Some(result) = evaluate_single_condition(func, args, ctx) {
                 return result;
@@ -1318,7 +1443,10 @@ fn evaluate_function(
     let mut values = Vec::with_capacity(args.len());
     for arg in args {
         let value = evaluate(arg, ctx)?;
-        let is_scalar = matches!(value, FormulaValue::Empty | FormulaValue::Boolean(_) | FormulaValue::String(_));
+        let is_scalar = matches!(
+            value,
+            FormulaValue::Empty | FormulaValue::Boolean(_) | FormulaValue::String(_)
+        );
         values.push(if is_scalar && reference::resolve(arg, ctx).is_none() {
             shape::typed_in(lookup_name, value)
         } else {
@@ -1328,11 +1456,17 @@ fn evaluate_function(
     if matches!(lookup_name, "SUBTOTAL" | "AGGREGATE") {
         leave_out_subtotals(lookup_name, &mut values, ctx);
     }
-    shape::call(lookup_name, values, |values| (func.implementation)(values, ctx))
+    shape::call(lookup_name, values, |values| {
+        (func.implementation)(values, ctx)
+    })
 }
 
 /// ROW, COLUMN, ROWS and COLUMNS of a reference, which don't need its values.
-fn evaluate_position(name: &str, args: &[FormulaExpr], ctx: &EvaluationContext) -> Option<FormulaValue> {
+fn evaluate_position(
+    name: &str,
+    args: &[FormulaExpr],
+    ctx: &EvaluationContext,
+) -> Option<FormulaValue> {
     let number = |n: usize| FormulaValue::Number(n as f64);
     let Some(arg) = args.first() else {
         return Some(match name {
@@ -1351,8 +1485,12 @@ fn evaluate_position(name: &str, args: &[FormulaExpr], ctx: &EvaluationContext) 
         "COLUMNS" => return Some(number(source.cols())),
         "ROW" if source.rows() == 1 => return Some(number(first_row)),
         "COLUMN" if source.cols() == 1 => return Some(number(first_col)),
-        "ROW" => (0..source.rows()).map(|row| vec![number(first_row + row)]).collect(),
-        _ => vec![(0..source.cols()).map(|col| number(first_col + col)).collect()],
+        "ROW" => (0..source.rows())
+            .map(|row| vec![number(first_row + row)])
+            .collect(),
+        _ => vec![(0..source.cols())
+            .map(|col| number(first_col + col))
+            .collect()],
     };
     Some(FormulaValue::Array {
         data: data.into(),
@@ -1387,27 +1525,47 @@ fn evaluate_single_condition(
         ..values
     };
     let call = vec![ctx.read_range(range), criterion, ctx.read_range(values)];
-    Some(shape::call(func.name, call, |values| (func.implementation)(values, ctx)))
+    Some(shape::call(func.name, call, |values| {
+        (func.implementation)(values, ctx)
+    }))
 }
 
 /// SUBTOTAL and AGGREGATE skip cells that hold other subtotals, so a grand total
 /// over a statement doesn't count its sections twice. They also skip filtered rows
 /// and, on request, hidden ones.
 fn leave_out_subtotals(name: &str, values: &mut [FormulaValue], ctx: &EvaluationContext) {
-    let number = |index: usize| values.get(index).and_then(|value| value.as_number()).unwrap_or(0.0) as i64;
+    let number = |index: usize| {
+        values
+            .get(index)
+            .and_then(|value| value.as_number())
+            .unwrap_or(0.0) as i64
+    };
     let (nested, hidden, first) = match name {
         "SUBTOTAL" => (true, number(0) > 100, 1),
-        _ => (matches!(number(1), 0..=3), matches!(number(1), 1 | 3 | 5 | 7), 2),
+        _ => (
+            matches!(number(1), 0..=3),
+            matches!(number(1), 1 | 3 | 5 | 7),
+            2,
+        ),
     };
     for value in values.iter_mut().skip(first) {
-        let Some(source) = value.source().cloned() else { continue };
-        let Some(sheet) = ctx.workbook.and_then(|workbook| workbook.worksheet(source.sheet)) else {
+        let Some(source) = value.source().cloned() else {
             continue;
         };
-        let filter = sheet.auto_filter().filter(|filter| !filter.filter_columns.is_empty());
+        let Some(sheet) = ctx
+            .workbook
+            .and_then(|workbook| workbook.worksheet(source.sheet))
+        else {
+            continue;
+        };
+        let filter = sheet
+            .auto_filter()
+            .filter(|filter| !filter.filter_columns.is_empty());
         let filtered = |row: u32| {
             name == "SUBTOTAL"
-                && filter.is_some_and(|filter| (filter.range.start.row..=filter.range.end.row).contains(&row))
+                && filter.is_some_and(|filter| {
+                    (filter.range.start.row..=filter.range.end.row).contains(&row)
+                })
         };
         let left_out_row = |row: u32| sheet.is_row_hidden(row) && (hidden || filtered(row));
         let is_subtotal = |row: u32, col: u16| {
@@ -1483,15 +1641,20 @@ fn evaluate_if(args: &[FormulaExpr], ctx: &EvaluationContext) -> FormulaResult<F
         FormulaValue::Error(e) => Err(*e),
         _ => Err(CellError::Value),
     };
-    let otherwise = || args.get(2).map_or(Ok(FormulaValue::Boolean(false)), |arg| evaluate(arg, ctx));
+    let otherwise = || {
+        args.get(2)
+            .map_or(Ok(FormulaValue::Boolean(false)), |arg| evaluate(arg, ctx))
+    };
 
     let condition = evaluate(&args[0], ctx)?;
     if is_array(&condition) {
         let (yes, no) = (evaluate(&args[1], ctx)?, otherwise()?);
-        return Ok(combine(&[&condition, &yes, &no], |cells| match truth(cells[0]) {
-            Ok(true) => cells[1].clone(),
-            Ok(false) => cells[2].clone(),
-            Err(error) => FormulaValue::Error(error),
+        return Ok(combine(&[&condition, &yes, &no], |cells| {
+            match truth(cells[0]) {
+                Ok(true) => cells[1].clone(),
+                Ok(false) => cells[2].clone(),
+                Err(error) => FormulaValue::Error(error),
+            }
         }));
     }
     match truth(&condition) {
@@ -1516,7 +1679,11 @@ fn evaluate_if_error(
     if is_array(&value) {
         let alternative = evaluate(&args[1], ctx)?;
         return Ok(combine(&[&value, &alternative], |cells| {
-            if replace(cells[0]) { cells[1].clone() } else { cells[0].clone() }
+            if replace(cells[0]) {
+                cells[1].clone()
+            } else {
+                cells[0].clone()
+            }
         }));
     }
     if replace(&value) {
@@ -1780,7 +1947,8 @@ mod tests {
                 data: vec![
                     vec![FormulaValue::Number(1.0)],
                     vec![FormulaValue::Number(0.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None,
             }
         );

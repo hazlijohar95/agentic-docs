@@ -16,22 +16,119 @@ use crate::evaluator::FormulaValue;
 
 /// Functions whose every argument is one number.
 const NUMBERS: &[&str] = &[
-    "ABS", "ACOS", "ACOSH", "ACOT", "ACOTH", "ASIN", "ASINH", "ATAN", "ATAN2", "ATANH", "BASE", "BITAND",
-    "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CEILING", "CEILING.MATH", "CEILING.PRECISE", "COMBIN",
-    "COMBINA", "COS", "COSH", "COT", "COTH", "CSC", "CSCH", "DEGREES", "EVEN", "EXP", "FACT",
-    "FACTDOUBLE", "FLOOR", "FLOOR.MATH", "FLOOR.PRECISE", "INT", "ISO.CEILING", "LN", "LOG", "LOG10", "MOD",
-    "MROUND", "ODD", "PERMUT", "POWER", "QUOTIENT", "RADIANS", "ROMAN", "ROUND", "ROUNDDOWN", "ROUNDUP", "SEC",
-    "SECH", "SIGN", "SIN", "SINH", "SQRT", "SQRTPI", "TAN", "TANH", "TRUNC",
+    "ABS",
+    "ACOS",
+    "ACOSH",
+    "ACOT",
+    "ACOTH",
+    "ASIN",
+    "ASINH",
+    "ATAN",
+    "ATAN2",
+    "ATANH",
+    "BASE",
+    "BITAND",
+    "BITLSHIFT",
+    "BITOR",
+    "BITRSHIFT",
+    "BITXOR",
+    "CEILING",
+    "CEILING.MATH",
+    "CEILING.PRECISE",
+    "COMBIN",
+    "COMBINA",
+    "COS",
+    "COSH",
+    "COT",
+    "COTH",
+    "CSC",
+    "CSCH",
+    "DEGREES",
+    "EVEN",
+    "EXP",
+    "FACT",
+    "FACTDOUBLE",
+    "FLOOR",
+    "FLOOR.MATH",
+    "FLOOR.PRECISE",
+    "INT",
+    "ISO.CEILING",
+    "LN",
+    "LOG",
+    "LOG10",
+    "MOD",
+    "MROUND",
+    "ODD",
+    "PERMUT",
+    "POWER",
+    "QUOTIENT",
+    "RADIANS",
+    "ROMAN",
+    "ROUND",
+    "ROUNDDOWN",
+    "ROUNDUP",
+    "SEC",
+    "SECH",
+    "SIGN",
+    "SIN",
+    "SINH",
+    "SQRT",
+    "SQRTPI",
+    "TAN",
+    "TANH",
+    "TRUNC",
     // Finance
-    "CUMIPMT", "CUMPRINC", "DB", "DDB", "EFFECT", "FV", "IPMT", "ISPMT", "NOMINAL", "NPER", "PDURATION",
-    "PMT", "PPMT", "PV", "RATE", "RRI", "SLN", "SYD", "VDB",
+    "CUMIPMT",
+    "CUMPRINC",
+    "DB",
+    "DDB",
+    "EFFECT",
+    "FV",
+    "IPMT",
+    "ISPMT",
+    "NOMINAL",
+    "NPER",
+    "PDURATION",
+    "PMT",
+    "PPMT",
+    "PV",
+    "RATE",
+    "RRI",
+    "SLN",
+    "SYD",
+    "VDB",
 ];
 
 /// Functions that add up, average or rank whatever numbers they are given.
 const AGGREGATES: &[&str] = &[
-    "AVEDEV", "AVERAGE", "COUNT", "DEVSQ", "GEOMEAN", "HARMEAN", "KURT", "LARGE", "MAX", "MEDIAN", "MIN", "MODE",
-    "MODE.MULT", "MODE.SNGL", "PRODUCT", "SKEW", "SKEW.P", "SMALL", "STDEV", "STDEV.P", "STDEV.S", "STDEVP", "SUM",
-    "SUMSQ", "VAR", "VAR.P", "VAR.S", "VARP",
+    "AVEDEV",
+    "AVERAGE",
+    "COUNT",
+    "DEVSQ",
+    "GEOMEAN",
+    "HARMEAN",
+    "KURT",
+    "LARGE",
+    "MAX",
+    "MEDIAN",
+    "MIN",
+    "MODE",
+    "MODE.MULT",
+    "MODE.SNGL",
+    "PRODUCT",
+    "SKEW",
+    "SKEW.P",
+    "SMALL",
+    "STDEV",
+    "STDEV.P",
+    "STDEV.S",
+    "STDEVP",
+    "SUM",
+    "SUMSQ",
+    "VAR",
+    "VAR.P",
+    "VAR.S",
+    "VARP",
 ];
 
 /// `"2"`, TRUE and nothing at all are numbers when typed into an aggregate, though text
@@ -54,16 +151,77 @@ pub(crate) fn typed_in(function: &str, value: FormulaValue) -> FormulaValue {
 /// Other functions whose every argument is a single value.
 const SINGLE_VALUE: &[&str] = &[
     // Text
-    "ARABIC", "DECIMAL", "ASC", "CHAR", "CLEAN", "CODE", "CONCATENATE", "DBCS", "DOLLAR", "EXACT", "FIND", "FINDB", "FIXED", "LEFT",
-    "LEFTB", "LEN", "LENB", "LOWER", "MID", "MIDB", "NUMBERVALUE", "PROPER", "REPLACE", "REPLACEB", "REPT",
-    "RIGHT", "RIGHTB", "SEARCH", "SEARCHB", "SUBSTITUTE", "TEXT", "TEXTAFTER", "TEXTBEFORE", "TRIM", "UNICHAR",
-    "UNICODE", "UPPER", "VALUE",
+    "ARABIC",
+    "DECIMAL",
+    "ASC",
+    "CHAR",
+    "CLEAN",
+    "CODE",
+    "CONCATENATE",
+    "DBCS",
+    "DOLLAR",
+    "EXACT",
+    "FIND",
+    "FINDB",
+    "FIXED",
+    "LEFT",
+    "LEFTB",
+    "LEN",
+    "LENB",
+    "LOWER",
+    "MID",
+    "MIDB",
+    "NUMBERVALUE",
+    "PROPER",
+    "REPLACE",
+    "REPLACEB",
+    "REPT",
+    "RIGHT",
+    "RIGHTB",
+    "SEARCH",
+    "SEARCHB",
+    "SUBSTITUTE",
+    "TEXT",
+    "TEXTAFTER",
+    "TEXTBEFORE",
+    "TRIM",
+    "UNICHAR",
+    "UNICODE",
+    "UPPER",
+    "VALUE",
     // Tests
-    "ERROR.TYPE", "ISBLANK", "ISERR", "ISERROR", "ISEVEN", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER",
-    "ISODD", "ISTEXT", "NOT",
+    "ERROR.TYPE",
+    "ISBLANK",
+    "ISERR",
+    "ISERROR",
+    "ISEVEN",
+    "ISLOGICAL",
+    "ISNA",
+    "ISNONTEXT",
+    "ISNUMBER",
+    "ISODD",
+    "ISTEXT",
+    "NOT",
     // Dates
-    "DATE", "DATEDIF", "DATEVALUE", "DAY", "DAYS", "DAYS360", "EDATE", "EOMONTH", "HOUR", "ISOWEEKNUM",
-    "MINUTE", "MONTH", "SECOND", "TIME", "TIMEVALUE", "WEEKDAY", "WEEKNUM", "YEAR", "YEARFRAC",
+    "DATE",
+    "DATEDIF",
+    "DATEVALUE",
+    "DAY",
+    "DAYS",
+    "DAYS360",
+    "EDATE",
+    "EOMONTH",
+    "HOUR",
+    "ISOWEEKNUM",
+    "MINUTE",
+    "MONTH",
+    "SECOND",
+    "TIME",
+    "TIMEVALUE",
+    "WEEKDAY",
+    "WEEKNUM",
+    "YEAR",
+    "YEARFRAC",
 ];
 
 /// Whether argument `index` of `function` is a single value.
@@ -75,8 +233,8 @@ pub(crate) fn takes_single_value(function: &str, index: usize) -> bool {
         "MATCH" | "XMATCH" | "LOOKUP" | "XLOOKUP" | "RANK" | "RANK.EQ" | "RANK.AVG" => index == 0,
         "VLOOKUP" | "HLOOKUP" => index == 0 || index == 2,
         "INDEX" => index > 0,
-        "LARGE" | "SMALL" | "PERCENTILE" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE" | "QUARTILE.INC"
-        | "QUARTILE.EXC" => index == 1,
+        "LARGE" | "SMALL" | "PERCENTILE" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE"
+        | "QUARTILE.INC" | "QUARTILE.EXC" => index == 1,
         "NETWORKDAYS" | "WORKDAY" => index < 2,
         _ => NUMBERS.contains(&function) || SINGLE_VALUE.contains(&function),
     }
@@ -97,18 +255,21 @@ enum Tail {
 
 fn tail(function: &str) -> Tail {
     match function {
-        "ROWS" | "COLUMNS" | "COUNTBLANK" | "SUMPRODUCT" | "SUMIF" | "SUMIFS" | "COUNTIF" | "COUNTIFS"
-        | "AVERAGEIF" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" | "MATCH" | "XMATCH" | "XLOOKUP" | "VLOOKUP"
-        | "HLOOKUP" | "ISREF" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DGET" | "DMAX" | "DMIN" | "DPRODUCT" | "DSTDEV"
-        | "DSTDEVP" | "DSUM" | "DVAR" | "DVARP" => Tail::Handled,
+        "ROWS" | "COLUMNS" | "COUNTBLANK" | "SUMPRODUCT" | "SUMIF" | "SUMIFS" | "COUNTIF"
+        | "COUNTIFS" | "AVERAGEIF" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" | "MATCH" | "XMATCH"
+        | "XLOOKUP" | "VLOOKUP" | "HLOOKUP" | "ISREF" | "DAVERAGE" | "DCOUNT" | "DCOUNTA"
+        | "DGET" | "DMAX" | "DMIN" | "DPRODUCT" | "DSTDEV" | "DSTDEVP" | "DSUM" | "DVAR"
+        | "DVARP" => Tail::Handled,
         "MAX" | "MIN" | "MAXA" | "MINA" | "AND" | "OR" => Tail::Repeats,
         "SUM" | "SUMSQ" => Tail::BlankOrZero,
-        "AGGREGATE" | "AVEDEV" | "AVERAGE" | "AVERAGEA" | "CONCAT" | "COUNT" | "COUNTA" | "DEVSQ" | "GEOMEAN"
-        | "HARMEAN" | "IRR" | "KURT" | "LARGE" | "MEDIAN" | "MODE" | "MODE.MULT" | "MODE.SNGL" | "NPV"
-        | "PERCENTILE" | "PERCENTILE.EXC" | "PERCENTILE.INC" | "PERCENTRANK" | "PERCENTRANK.EXC"
-        | "PERCENTRANK.INC" | "PRODUCT" | "QUARTILE" | "QUARTILE.EXC" | "QUARTILE.INC" | "RANK" | "RANK.AVG"
-        | "RANK.EQ" | "SKEW" | "SKEW.P" | "SMALL" | "STDEV" | "STDEV.P" | "STDEV.S" | "STDEVA" | "STDEVP"
-        | "STDEVPA" | "SUBTOTAL" | "TRIMMEAN" | "VAR" | "VAR.P" | "VAR.S" | "VARA" | "VARP" | "VARPA" => Tail::Blank,
+        "AGGREGATE" | "AVEDEV" | "AVERAGE" | "AVERAGEA" | "CONCAT" | "COUNT" | "COUNTA"
+        | "DEVSQ" | "GEOMEAN" | "HARMEAN" | "IRR" | "KURT" | "LARGE" | "MEDIAN" | "MODE"
+        | "MODE.MULT" | "MODE.SNGL" | "NPV" | "PERCENTILE" | "PERCENTILE.EXC"
+        | "PERCENTILE.INC" | "PERCENTRANK" | "PERCENTRANK.EXC" | "PERCENTRANK.INC" | "PRODUCT"
+        | "QUARTILE" | "QUARTILE.EXC" | "QUARTILE.INC" | "RANK" | "RANK.AVG" | "RANK.EQ"
+        | "SKEW" | "SKEW.P" | "SMALL" | "STDEV" | "STDEV.P" | "STDEV.S" | "STDEVA" | "STDEVP"
+        | "STDEVPA" | "SUBTOTAL" | "TRIMMEAN" | "VAR" | "VAR.P" | "VAR.S" | "VARA" | "VARP"
+        | "VARPA" => Tail::Blank,
         _ => Tail::Matters,
     }
 }
@@ -131,7 +292,9 @@ pub(crate) fn call(
     implementation: impl Fn(&[FormulaValue]) -> FormulaResult<FormulaValue>,
 ) -> FormulaResult<FormulaValue> {
     let implementation = |values: &[FormulaValue]| {
-        let is_other = |value: &FormulaValue| matches!(value, FormulaValue::String(_) | FormulaValue::Boolean(_));
+        let is_other = |value: &FormulaValue| {
+            matches!(value, FormulaValue::String(_) | FormulaValue::Boolean(_))
+        };
         if !values.iter().any(is_other) || !NUMBERS.contains(&function) {
             return implementation(values);
         }
@@ -142,7 +305,9 @@ pub(crate) fn call(
         };
         implementation(&values.iter().map(number).collect::<Vec<_>>())
     };
-    let is_array = |value: &FormulaValue| matches!(value, FormulaValue::Array { .. } | FormulaValue::Sparse(_));
+    let is_array = |value: &FormulaValue| {
+        matches!(value, FormulaValue::Array { .. } | FormulaValue::Sparse(_))
+    };
     let lifted: Vec<usize> = (0..args.len())
         .filter(|&index| is_array(&args[index]) && takes_single_value(function, index))
         .collect();

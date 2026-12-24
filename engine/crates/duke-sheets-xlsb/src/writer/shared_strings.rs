@@ -90,7 +90,7 @@ fn run_font_to_font_style(rf: &RunFont) -> FontStyle {
         bold: rf.bold.unwrap_or(false),
         italic: rf.italic.unwrap_or(false),
         size: rf.size.unwrap_or(11.0),
-        color: rf.color.clone().unwrap_or(Color::Auto),
+        color: rf.color.unwrap_or(Color::Auto),
         name: rf.name.clone().unwrap_or_else(|| "Calibri".to_string()),
         underline: rf.underline.unwrap_or(Underline::None),
         strikethrough: rf.strikethrough.unwrap_or(false),

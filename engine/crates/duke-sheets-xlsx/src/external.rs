@@ -9,13 +9,21 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::XlsxResult;
 use crate::opc::{OpcPackage, PartName};
 
-pub(crate) const CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
+pub(crate) const CONTENT_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-pub(crate) const LINK_TYPE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink";
+pub(crate) const LINK_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink";
 
 fn attribute(element: &BytesStart, name: &[u8]) -> Option<String> {
-    let attribute = element.attributes().flatten().find(|attribute| attribute.key.local_name().as_ref() == name)?;
-    attribute.unescape_value().ok().map(|value| value.into_owned())
+    let attribute = element
+        .attributes()
+        .flatten()
+        .find(|attribute| attribute.key.local_name().as_ref() == name)?;
+    attribute
+        .unescape_value()
+        .ok()
+        .map(|value| value.into_owned())
 }
 
 /// Every element of a part, in order.
@@ -33,13 +41,19 @@ fn elements(xml: &[u8], mut visit: impl FnMut(&Event)) {
 
 fn read_part<R: Read + Seek>(package: &mut OpcPackage<R>, path: &str) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
-    package.open_zip_name(path).ok()?.read_to_end(&mut bytes).ok()?;
+    package
+        .open_zip_name(path)
+        .ok()?
+        .read_to_end(&mut bytes)
+        .ok()?;
     Some(bytes)
 }
 
 fn relationships_of(path: &str) -> String {
     let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-    format!("{folder}/_rels/{name}.rels").trim_start_matches('/').to_string()
+    format!("{folder}/_rels/{name}.rels")
+        .trim_start_matches('/')
+        .to_string()
 }
 
 /// The targets in a relationships part, by id.
@@ -47,7 +61,9 @@ fn targets(xml: &[u8]) -> Vec<(String, String)> {
     let mut found = Vec::new();
     elements(xml, |event| {
         if let Event::Start(element) | Event::Empty(element) = event {
-            if let (Some(id), Some(target)) = (attribute(element, b"Id"), attribute(element, b"Target")) {
+            if let (Some(id), Some(target)) =
+                (attribute(element, b"Id"), attribute(element, b"Target"))
+            {
                 found.push((id, target));
             }
         }
@@ -56,9 +72,14 @@ fn targets(xml: &[u8]) -> Vec<(String, String)> {
 }
 
 /// The linked workbooks, in the order that gives them their numbers.
-pub(crate) fn read<R: Read + Seek>(package: &mut OpcPackage<R>, workbook: &PartName) -> Vec<ExternalBook> {
+pub(crate) fn read<R: Read + Seek>(
+    package: &mut OpcPackage<R>,
+    workbook: &PartName,
+) -> Vec<ExternalBook> {
     let workbook_path = workbook.as_str().trim_start_matches('/').to_string();
-    let Some(xml) = read_part(package, &workbook_path) else { return Vec::new() };
+    let Some(xml) = read_part(package, &workbook_path) else {
+        return Vec::new();
+    };
     let mut ids = Vec::new();
     elements(&xml, |event| {
         if let Event::Start(element) | Event::Empty(element) = event {
@@ -70,17 +91,27 @@ pub(crate) fn read<R: Read + Seek>(package: &mut OpcPackage<R>, workbook: &PartN
     if ids.is_empty() {
         return Vec::new();
     }
-    let links = read_part(package, &relationships_of(&workbook_path)).map(|xml| targets(&xml)).unwrap_or_default();
-    let folder = workbook_path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let links = read_part(package, &relationships_of(&workbook_path))
+        .map(|xml| targets(&xml))
+        .unwrap_or_default();
+    let folder = workbook_path
+        .rsplit_once('/')
+        .map_or("", |(folder, _)| folder);
     ids.iter()
         .map(|id| {
             // A link that can't be read still has a number, so that the others keep theirs.
-            let Some((_, target)) = links.iter().find(|(link, _)| link == id) else { return ExternalBook::default() };
+            let Some((_, target)) = links.iter().find(|(link, _)| link == id) else {
+                return ExternalBook::default();
+            };
             let path = match target.strip_prefix('/') {
                 Some(absolute) => absolute.to_string(),
-                None => format!("{folder}/{target}").trim_start_matches('/').to_string(),
+                None => format!("{folder}/{target}")
+                    .trim_start_matches('/')
+                    .to_string(),
             };
-            let Some(part) = read_part(package, &path) else { return ExternalBook::default() };
+            let Some(part) = read_part(package, &path) else {
+                return ExternalBook::default();
+            };
             let relationships = read_part(package, &relationships_of(&path)).unwrap_or_default();
             parse(part, relationships)
         })
@@ -101,13 +132,18 @@ fn parse(part: Vec<u8>, relationships: Vec<u8>) -> ExternalBook {
                 ..ExternalSheet::default()
             }),
             b"definedName" => {
-                if let (Some(name), Some(refers_to)) = (attribute(element, b"name"), attribute(element, b"refersTo")) {
+                if let (Some(name), Some(refers_to)) =
+                    (attribute(element, b"name"), attribute(element, b"refersTo"))
+                {
                     book.names.push((name, refers_to));
                 }
             }
-            b"sheetData" => sheet = attribute(element, b"sheetId").and_then(|index| index.parse::<usize>().ok()),
+            b"sheetData" => {
+                sheet = attribute(element, b"sheetId").and_then(|index| index.parse::<usize>().ok())
+            }
             b"cell" => {
-                let address = attribute(element, b"r").and_then(|address| CellAddress::parse(&address).ok());
+                let address =
+                    attribute(element, b"r").and_then(|address| CellAddress::parse(&address).ok());
                 cell = address.map(|address| (address, attribute(element, b"t")));
             }
             b"v" => text = Some(String::new()),
@@ -119,20 +155,27 @@ fn parse(part: Vec<u8>, relationships: Vec<u8>) -> ExternalBook {
             }
         }
         Event::End(element) if element.local_name().as_ref() == b"v" => {
-            let (Some(text), Some((address, kind))) = (text.take(), &cell) else { return };
+            let (Some(text), Some((address, kind))) = (text.take(), &cell) else {
+                return;
+            };
             let value = match kind.as_deref() {
                 Some("str") => Some(CellValue::string(text)),
                 Some("b") => Some(CellValue::Boolean(text == "1" || text == "true")),
                 Some("e") => CellError::parse(&text).map(CellValue::Error),
                 _ => text.trim().parse().ok().map(CellValue::Number),
             };
-            if let (Some(value), Some(sheet)) = (value, sheet.and_then(|index| book.sheets.get_mut(index))) {
+            if let (Some(value), Some(sheet)) =
+                (value, sheet.and_then(|index| book.sheets.get_mut(index)))
+            {
                 sheet.cells.insert((address.row, address.col), value);
             }
         }
         _ => {}
     });
-    if let Some((_, target)) = targets(&relationships).into_iter().find(|(id, _)| Some(id) == link.as_ref()) {
+    if let Some((_, target)) = targets(&relationships)
+        .into_iter()
+        .find(|(id, _)| Some(id) == link.as_ref())
+    {
         book.target = target;
     }
     book.source = Some((part, relationships));
@@ -143,11 +186,17 @@ pub(crate) fn path(index: usize) -> String {
     format!("xl/externalLinks/externalLink{}.xml", index + 1)
 }
 
-pub(crate) fn write<W: Write + Seek>(zip: &mut zip::ZipWriter<W>, workbook: &Workbook) -> XlsxResult<()> {
+pub(crate) fn write<W: Write + Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    workbook: &Workbook,
+) -> XlsxResult<()> {
     for (index, book) in workbook.external_books().iter().enumerate() {
         let (part, relationships) = match &book.source {
             Some(source) => source.clone(),
-            None => (link_xml(book).into_bytes(), relationships_xml(book).into_bytes()),
+            None => (
+                link_xml(book).into_bytes(),
+                relationships_xml(book).into_bytes(),
+            ),
         };
         let path = path(index);
         for (path, bytes) in [(relationships_of(&path), relationships), (path, part)] {
@@ -164,9 +213,18 @@ const DECLARATION: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="ye
 
 fn relationships_xml(book: &ExternalBook) -> String {
     // Excel wants a drive or share as a file address, and anything else as it is.
-    let is_absolute = book.target.as_bytes().get(1) == Some(&b':') || book.target.starts_with("\\\\");
-    let target = if is_absolute { format!("file:///{}", book.target) } else { book.target.clone() };
-    let target = if target.is_empty() { "unknown.xlsx".to_string() } else { target.replace(' ', "%20") };
+    let is_absolute =
+        book.target.as_bytes().get(1) == Some(&b':') || book.target.starts_with("\\\\");
+    let target = if is_absolute {
+        format!("file:///{}", book.target)
+    } else {
+        book.target.clone()
+    };
+    let target = if target.is_empty() {
+        "unknown.xlsx".to_string()
+    } else {
+        target.replace(' ', "%20")
+    };
     format!(
         r#"{DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIPS}/externalLinkPath" Target="{}" TargetMode="External"/></Relationships>"#,
         escape(target.as_str())
@@ -180,7 +238,10 @@ fn link_xml(book: &ExternalBook) -> String {
     if !book.sheets.is_empty() {
         xml.push_str("<sheetNames>");
         for sheet in &book.sheets {
-            xml.push_str(&format!(r#"<sheetName val="{}"/>"#, escape(sheet.name.as_str())));
+            xml.push_str(&format!(
+                r#"<sheetName val="{}"/>"#,
+                escape(sheet.name.as_str())
+            ));
         }
         xml.push_str("</sheetNames>");
     }
@@ -216,7 +277,10 @@ fn link_xml(book: &ExternalBook) -> String {
                     text => (r#" t="str""#, text.to_string()),
                 };
                 let address = CellAddress::new(row, col).to_a1_string();
-                xml.push_str(&format!(r#"<cell r="{address}"{kind}><v>{}</v></cell>"#, escape(text.as_str())));
+                xml.push_str(&format!(
+                    r#"<cell r="{address}"{kind}><v>{}</v></cell>"#,
+                    escape(text.as_str())
+                ));
             }
             if current.is_some() {
                 xml.push_str("</row>");

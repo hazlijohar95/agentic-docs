@@ -553,7 +553,8 @@ fn linest_impl(
             as_formula_row(&row3),
             as_formula_row(&row4),
             as_formula_row(&row5),
-        ].into(),
+        ]
+        .into(),
         source: None,
     })
 }
@@ -573,7 +574,8 @@ fn logest_impl(
         data: y
             .iter()
             .map(|v| vec![FormulaValue::Number(v.ln())])
-            .collect::<Vec<_>>().into(),
+            .collect::<Vec<_>>()
+            .into(),
         source: None,
     };
 

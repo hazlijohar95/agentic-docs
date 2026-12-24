@@ -1236,10 +1236,7 @@ fn diff_charts_ex(
     // none; a None -> generated-default transition is expected on round
     // trip, not a loss.
     let style_defaulted = c1.style.is_none()
-        && c2.style
-            == Some(duke_sheets_chart::ChartStylePart::Typed(Box::new(
-                duke_sheets_chart::ChartStyle::default(),
-            )));
+        && c2.style == Some(duke_sheets_chart::ChartStylePart::Typed(Box::default()));
     if !style_defaulted && c1.style != c2.style {
         diffs.push(format!("chartEx {idx} style differs"));
     }

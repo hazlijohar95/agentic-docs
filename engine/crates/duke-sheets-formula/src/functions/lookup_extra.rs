@@ -1578,7 +1578,11 @@ pub fn fn_getpivotdata(
     let Some(workbook) = ctx.workbook else {
         return Ok(FormulaValue::Error(CellError::Ref));
     };
-    let FormulaValue::Array { source: Some(reference), .. } = &args[1] else {
+    let FormulaValue::Array {
+        source: Some(reference),
+        ..
+    } = &args[1]
+    else {
         return Ok(FormulaValue::Error(CellError::Ref));
     };
     let Some(sheet) = workbook.worksheet(reference.sheet) else {
@@ -1605,21 +1609,31 @@ pub fn fn_getpivotdata(
         items.push((field, value));
     }
     let pivot = workbook.pivot_tables().iter().rev().find_map(|pivot| {
-        if !pivot.target.sheet.eq_ignore_ascii_case(sheet.name()) { return None; }
-        let range = CellRange::parse(pivot.output_range.as_deref()?).ok()?;
-        if range.start.row > reference.end_row || range.end.row < reference.start_row
-            || range.start.col > reference.end_col || range.end.col < reference.start_col {
+        if !pivot.target.sheet.eq_ignore_ascii_case(sheet.name()) {
             return None;
         }
-        Some((range.start.row.max(reference.start_row), range.start.col.max(reference.start_col)))
+        let range = CellRange::parse(pivot.output_range.as_deref()?).ok()?;
+        if range.start.row > reference.end_row
+            || range.end.row < reference.start_row
+            || range.start.col > reference.end_col
+            || range.end.col < reference.start_col
+        {
+            return None;
+        }
+        Some((
+            range.start.row.max(reference.start_row),
+            range.start.col.max(reference.start_col),
+        ))
     });
     let Some((row, col)) = pivot else {
         return Ok(FormulaValue::Error(CellError::Ref));
     };
-    Ok(match query_pivot_data(workbook, sheet.name(), row, col, &data_field, &items) {
-        Ok(value) => FormulaValue::from(value.to_cell()),
-        Err(_) => FormulaValue::Error(CellError::Ref),
-    })
+    Ok(
+        match query_pivot_data(workbook, sheet.name(), row, col, &data_field, &items) {
+            Ok(value) => FormulaValue::from(value.to_cell()),
+            Err(_) => FormulaValue::Error(CellError::Ref),
+        },
+    )
 }
 
 /// RTD(...)
@@ -1916,7 +1930,8 @@ mod tests {
                     vec![n(1.0), n(2.0), s("x")],
                     vec![n(3.0), n(4.0), s("x")],
                     vec![s("x"), s("x"), s("x")]
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -1933,7 +1948,8 @@ mod tests {
                 vec![FormulaValue::Boolean(false)],
                 vec![FormulaValue::Boolean(true)],
                 vec![FormulaValue::Boolean(true)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         assert_eq!(
@@ -2048,7 +2064,8 @@ mod tests {
                 data: vec![
                     vec![n(1.0), n(2.0)],
                     vec![n(3.0), FormulaValue::Error(CellError::Na)]
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2118,7 +2135,8 @@ mod tests {
                 data: vec![
                     vec![n(1.0), FormulaValue::Error(CellError::Na)],
                     vec![n(2.0), n(3.0)]
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2425,7 +2443,8 @@ mod tests {
                     vec![n(5.0), n(6.0)],
                     vec![n(9.0), n(10.0)],
                     vec![n(1.0), n(2.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2493,7 +2512,8 @@ mod tests {
                     vec![n(1.0), n(2.0)],
                     vec![n(4.0), n(5.0)],
                     vec![n(7.0), n(8.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2529,7 +2549,8 @@ mod tests {
                         FormulaValue::Error(CellError::Na),
                         FormulaValue::Error(CellError::Na)
                     ],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2541,7 +2562,8 @@ mod tests {
                     vec![n(1.0), s("-"), s("-")],
                     vec![s("-"), s("-"), s("-")],
                     vec![s("-"), s("-"), s("-")],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2557,7 +2579,8 @@ mod tests {
                     vec![s("A"), s("D"), s("G")],
                     vec![s("B"), s("E"), FormulaValue::Error(CellError::Na)],
                     vec![s("C"), s("F"), FormulaValue::Error(CellError::Na)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2569,7 +2592,8 @@ mod tests {
                     vec![s("A"), s("D"), s("G")],
                     vec![s("B"), s("E"), s("x")],
                     vec![s("C"), s("F"), s("x")],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2589,7 +2613,8 @@ mod tests {
                         FormulaValue::Error(CellError::Na),
                         FormulaValue::Error(CellError::Na)
                     ],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2601,7 +2626,8 @@ mod tests {
                     vec![s("A"), s("B"), s("C")],
                     vec![s("D"), s("E"), s("F")],
                     vec![s("G"), s("x"), s("x")],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2616,7 +2642,8 @@ mod tests {
                 data: vec![
                     vec![n(1.0), n(3.0), n(5.0), n(7.0)],
                     vec![n(2.0), n(4.0), n(6.0), n(8.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2660,7 +2687,8 @@ mod tests {
                     vec![n(4.0)],
                     vec![n(5.0)],
                     vec![n(6.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2675,7 +2703,8 @@ mod tests {
                     vec![n(5.0)],
                     vec![n(3.0)],
                     vec![n(6.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2755,7 +2784,8 @@ mod tests {
                 data: vec![
                     vec![s("A"), s("B"), s("C"), s("AA"), s("BB"), s("CC")],
                     vec![s("D"), s("E"), s("F"), s("DD"), s("EE"), s("FF")],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2781,7 +2811,8 @@ mod tests {
                         FormulaValue::Error(CellError::Na),
                         FormulaValue::Error(CellError::Na)
                     ],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2793,7 +2824,8 @@ mod tests {
                     vec![n(1.0), n(4.0)],
                     vec![n(2.0), FormulaValue::Error(CellError::Na)],
                     vec![n(3.0), FormulaValue::Error(CellError::Na)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2810,7 +2842,8 @@ mod tests {
                     vec![s("D"), s("E"), s("F")],
                     vec![s("AA"), s("BB"), s("CC")],
                     vec![s("DD"), s("EE"), s("FF")],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2825,7 +2858,8 @@ mod tests {
                     vec![s("A"), s("B")],
                     vec![s("C"), s("D")],
                     vec![s("X"), s("Y")],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2839,7 +2873,8 @@ mod tests {
                     vec![n(5.0), n(6.0), FormulaValue::Error(CellError::Na)],
                     vec![s("A"), s("B"), s("C")],
                     vec![s("D"), s("E"), s("F")],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2851,7 +2886,8 @@ mod tests {
                     vec![n(1.0), n(2.0)],
                     vec![n(3.0), n(4.0)],
                     vec![n(5.0), FormulaValue::Error(CellError::Na)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2874,7 +2910,8 @@ mod tests {
                     vec![n(691.0)],
                     vec![n(783.0)],
                     vec![n(961.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2893,7 +2930,8 @@ mod tests {
                     vec![n(404.0)],
                     vec![n(378.0)],
                     vec![n(142.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2905,7 +2943,8 @@ mod tests {
                     vec![n(1.0), s("a")],
                     vec![n(2.0), s("b")],
                     vec![n(3.0), s("c")],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -2947,7 +2986,8 @@ mod tests {
                     vec![s("Fred"), n(65.0)],
                     vec![s("Hector"), n(66.0)],
                     vec![s("Sal"), n(73.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -3052,7 +3092,8 @@ mod tests {
                         vec![e.clone(), e.clone(), e.clone()],
                         vec![e.clone(), n(1.0), n(2.0)],
                         vec![e.clone(), n(3.0), n(4.0)],
-                    ].into(),
+                    ]
+                    .into(),
                     source: None
                 }],
                 &ctx,
@@ -3092,7 +3133,8 @@ mod tests {
                         vec![n(1.0), n(2.0), e.clone()],
                         vec![n(3.0), n(4.0), e.clone()],
                         vec![e.clone(), e.clone(), e.clone()],
-                    ].into(),
+                    ]
+                    .into(),
                     source: None
                 }],
                 &ctx,
@@ -3116,7 +3158,8 @@ mod tests {
                         vec![e.clone(), e.clone(), e.clone()],
                         vec![e.clone(), n(42.0), e.clone()],
                         vec![e.clone(), e.clone(), e.clone()],
-                    ].into(),
+                    ]
+                    .into(),
                     source: None
                 }],
                 &ctx,
@@ -3166,7 +3209,8 @@ mod tests {
                             vec![e.clone(), n(1.0), e.clone()],
                             vec![e.clone(), n(2.0), e.clone()],
                             vec![e.clone(), n(3.0), e.clone()],
-                        ].into(),
+                        ]
+                        .into(),
                         source: None
                     },
                     n(0.0),
@@ -3190,7 +3234,8 @@ mod tests {
                             vec![e.clone(), e.clone()],
                             vec![n(1.0), n(2.0)],
                             vec![e.clone(), e.clone()],
-                        ].into(),
+                        ]
+                        .into(),
                         source: None
                     },
                     n(1.0),
@@ -3215,7 +3260,8 @@ mod tests {
                             vec![e.clone(), e.clone()],
                             vec![n(1.0), n(2.0)],
                             vec![e.clone(), e.clone()],
-                        ].into(),
+                        ]
+                        .into(),
                         source: None
                     },
                     n(2.0),
@@ -3240,7 +3286,8 @@ mod tests {
                         data: vec![
                             vec![e.clone(), n(1.0), e.clone()],
                             vec![e.clone(), n(2.0), e.clone()],
-                        ].into(),
+                        ]
+                        .into(),
                         source: None
                     },
                     n(3.0),
@@ -3253,7 +3300,8 @@ mod tests {
                 data: vec![
                     vec![e.clone(), n(1.0), e.clone()],
                     vec![e.clone(), n(2.0), e.clone()],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -3266,7 +3314,8 @@ mod tests {
                         data: vec![
                             vec![e.clone(), n(1.0), e.clone()],
                             vec![e.clone(), n(2.0), e.clone()],
-                        ].into(),
+                        ]
+                        .into(),
                         source: None
                     },
                     n(3.0),
@@ -3289,7 +3338,8 @@ mod tests {
                         data: vec![
                             vec![e.clone(), n(1.0), e.clone()],
                             vec![e.clone(), n(2.0), e.clone()],
-                        ].into(),
+                        ]
+                        .into(),
                         source: None
                     },
                     n(3.0),
@@ -3314,7 +3364,8 @@ mod tests {
                 vec![e.clone(), s("X"), e.clone()],
                 vec![e.clone(), s("Y"), e.clone()],
                 vec![e.clone(), e.clone(), e.clone()],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         assert_eq!(
@@ -3333,7 +3384,8 @@ mod tests {
                     vec![e.clone(), e.clone()],
                     vec![e.clone(), s("X")],
                     vec![e.clone(), s("Y")],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -3346,7 +3398,8 @@ mod tests {
                     vec![s("X"), e.clone()],
                     vec![s("Y"), e.clone()],
                     vec![e.clone(), e.clone()],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -3377,7 +3430,8 @@ mod tests {
                         vec![e.clone(), e.clone(), e.clone()],
                         vec![n(3.0), e.clone(), n(4.0)],
                         vec![e.clone(), e.clone(), e.clone()],
-                    ].into(),
+                    ]
+                    .into(),
                     source: None
                 }],
                 &ctx,
@@ -3388,7 +3442,8 @@ mod tests {
                     vec![n(1.0), e.clone(), n(2.0)],
                     vec![e.clone(), e.clone(), e.clone()],
                     vec![n(3.0), e.clone(), n(4.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );

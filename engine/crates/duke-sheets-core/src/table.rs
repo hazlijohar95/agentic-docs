@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn test_table_new() {
         let range = CellRange::parse("A1:D10").unwrap();
-        let table = Table::new(1, "Sales", range.clone());
+        let table = Table::new(1, "Sales", range);
         assert_eq!(table.id, 1);
         assert_eq!(table.name, "Sales");
         assert_eq!(table.display_name, "Sales");

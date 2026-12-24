@@ -27,7 +27,9 @@ pub struct ExternalSheet {
 
 impl ExternalBook {
     pub fn sheet(&self, name: &str) -> Option<&ExternalSheet> {
-        self.sheets.iter().find(|sheet| sheet.name.to_lowercase() == name.to_lowercase())
+        self.sheets
+            .iter()
+            .find(|sheet| sheet.name.to_lowercase() == name.to_lowercase())
     }
 }
 
@@ -35,9 +37,12 @@ impl ExternalSheet {
     /// The part of `area` down to the last remembered row and column in it.
     pub fn stored(&self, area: &CellRange) -> CellRange {
         let inside = self.cells.keys().filter(|(row, col)| {
-            (area.start.row..=area.end.row).contains(row) && (area.start.col..=area.end.col).contains(col)
+            (area.start.row..=area.end.row).contains(row)
+                && (area.start.col..=area.end.col).contains(col)
         });
-        let (row, col) = inside.fold((area.start.row, area.start.col), |last, cell| (last.0.max(cell.0), last.1.max(cell.1)));
+        let (row, col) = inside.fold((area.start.row, area.start.col), |last, cell| {
+            (last.0.max(cell.0), last.1.max(cell.1))
+        });
         CellRange::from_indices(area.start.row, area.start.col, row, col)
     }
 }

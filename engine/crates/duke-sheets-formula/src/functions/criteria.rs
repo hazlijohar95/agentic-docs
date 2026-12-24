@@ -118,7 +118,9 @@ impl CriteriaMatcher {
     /// Read a criterion from the value of its argument.
     pub fn new(criteria: &FormulaValue) -> Self {
         Self(match criteria {
-            FormulaValue::Number(number) => Criterion::Number(Comparison::Equal, fifteen_digits(*number)),
+            FormulaValue::Number(number) => {
+                Criterion::Number(Comparison::Equal, fifteen_digits(*number))
+            }
             FormulaValue::Boolean(boolean) => Criterion::Boolean(Comparison::Equal, *boolean),
             FormulaValue::String(text) => Self::parse(text),
             FormulaValue::Error(error) => Criterion::Error(*error),
@@ -130,9 +132,9 @@ impl CriteriaMatcher {
     /// Read a criterion of a database function, where plain text stands for its beginning.
     pub(crate) fn beginning_with(text: &str) -> Self {
         match Self::parse(text) {
-            Criterion::Text(Comparison::Equal, wanted, _) if !text.starts_with('=') => {
-                Self(Criterion::Text(Comparison::Equal, wanted, Pattern::new(&format!("{text}*"))))
-            }
+            Criterion::Text(Comparison::Equal, wanted, _) if !text.starts_with('=') => Self(
+                Criterion::Text(Comparison::Equal, wanted, Pattern::new(&format!("{text}*"))),
+            ),
             criterion => Self(criterion),
         }
     }
@@ -168,15 +170,21 @@ impl CriteriaMatcher {
             (Criterion::BlankOrEmptyText, FormulaValue::String(text)) => text.is_empty(),
             (Criterion::BlankOrEmptyText, _) => matches!(value, FormulaValue::Empty),
 
-            (Criterion::Number(comparison, wanted), FormulaValue::Number(number)) => fifteen_digits(*number)
-                .partial_cmp(wanted)
-                .is_some_and(|order| comparison.accepts(order)),
+            (Criterion::Number(comparison, wanted), FormulaValue::Number(number)) => {
+                fifteen_digits(*number)
+                    .partial_cmp(wanted)
+                    .is_some_and(|order| comparison.accepts(order))
+            }
             (Criterion::Number(Comparison::Equal, wanted), FormulaValue::String(text)) => {
                 plain_number(text).is_some_and(|number| fifteen_digits(number) == *wanted)
             }
 
-            (Criterion::Text(Comparison::Equal, _, pattern), FormulaValue::String(text)) => pattern.matches(text),
-            (Criterion::Text(Comparison::NotEqual, _, pattern), FormulaValue::String(text)) => !pattern.matches(text),
+            (Criterion::Text(Comparison::Equal, _, pattern), FormulaValue::String(text)) => {
+                pattern.matches(text)
+            }
+            (Criterion::Text(Comparison::NotEqual, _, pattern), FormulaValue::String(text)) => {
+                !pattern.matches(text)
+            }
             (Criterion::Text(comparison, wanted, _), FormulaValue::String(text)) => {
                 comparison.accepts(compare_text(text, wanted))
             }
@@ -188,7 +196,9 @@ impl CriteriaMatcher {
 
             // A value of another type is never equal, so it is always "not equal".
             (
-                Criterion::Number(comparison, _) | Criterion::Text(comparison, ..) | Criterion::Boolean(comparison, _),
+                Criterion::Number(comparison, _)
+                | Criterion::Text(comparison, ..)
+                | Criterion::Boolean(comparison, _),
                 _,
             ) => *comparison == Comparison::NotEqual,
             (Criterion::Error(_), _) => false,
@@ -199,7 +209,9 @@ impl CriteriaMatcher {
     pub(crate) fn key(&self) -> Option<MatchKey> {
         match &self.0 {
             Criterion::Number(Comparison::Equal, number) => Some(MatchKey::number(*number)),
-            Criterion::Text(Comparison::Equal, _, pattern) => pattern.literal.clone().map(MatchKey::Text),
+            Criterion::Text(Comparison::Equal, _, pattern) => {
+                pattern.literal.clone().map(MatchKey::Text)
+            }
             _ => None,
         }
     }
@@ -228,7 +240,11 @@ impl Pattern {
             parts.push(match next {
                 '*' => Part::AnyRun,
                 '?' => Part::AnyOne,
-                '~' => Part::Character(chars.next_if(|c| matches!(c, '*' | '?' | '~')).unwrap_or('~')),
+                '~' => Part::Character(
+                    chars
+                        .next_if(|c| matches!(c, '*' | '?' | '~'))
+                        .unwrap_or('~'),
+                ),
                 character => Part::Character(character),
             });
         }
@@ -390,7 +406,9 @@ mod tests {
     #[test]
     fn criteria_follow_the_type_of_the_cell() {
         let text = |text: &str| FormulaValue::String(text.into());
-        let matches = |criterion: FormulaValue, value: &FormulaValue| CriteriaMatcher::new(&criterion).matches(value);
+        let matches = |criterion: FormulaValue, value: &FormulaValue| {
+            CriteriaMatcher::new(&criterion).matches(value)
+        };
         // Order comparisons see numbers only, never text that looks like one.
         assert!(!matches(text(">=4100"), &text("4100")));
         assert!(matches(text(">=4100"), &FormulaValue::Number(4100.0)));
@@ -406,10 +424,19 @@ mod tests {
         assert!(!matches(text("<>"), &FormulaValue::Empty));
         // Booleans, dates and errors.
         assert!(matches(text("TRUE"), &FormulaValue::Boolean(true)));
-        assert!(!matches(FormulaValue::Number(1.0), &FormulaValue::Boolean(true)));
-        assert!(matches(text(">=2026-03-31"), &FormulaValue::Number(46112.0)));
+        assert!(!matches(
+            FormulaValue::Number(1.0),
+            &FormulaValue::Boolean(true)
+        ));
+        assert!(matches(
+            text(">=2026-03-31"),
+            &FormulaValue::Number(46112.0)
+        ));
         assert!(matches(text("#N/A"), &FormulaValue::Error(CellError::Na)));
         // Equal to the 15 digits Excel keeps.
-        assert!(matches(FormulaValue::Number(0.3), &FormulaValue::Number(0.1 + 0.2)));
+        assert!(matches(
+            FormulaValue::Number(0.3),
+            &FormulaValue::Number(0.1 + 0.2)
+        ));
     }
 }

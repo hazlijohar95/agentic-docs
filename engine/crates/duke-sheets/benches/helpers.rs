@@ -26,7 +26,7 @@ pub fn fast_criterion() -> Criterion {
 pub fn generate_workbook(rows: u32, cols: u16) -> Workbook {
     let mut wb = Workbook::new();
     let sheet = wb.worksheet_mut(0).unwrap();
-    let _ = sheet.set_name("Data");
+    sheet.set_name("Data");
 
     for row in 0..rows {
         for col in 0..cols {
@@ -142,7 +142,7 @@ pub fn generate_cross_sheet(rows: u32) -> Workbook {
     let mut wb = Workbook::new();
     {
         let s1 = wb.worksheet_mut(0).unwrap();
-        let _ = s1.set_name("Source");
+        s1.set_name("Source");
         for row in 0..rows {
             let _ = s1.set_cell_value_at(row, 0, row as f64 + 1.0);
         }

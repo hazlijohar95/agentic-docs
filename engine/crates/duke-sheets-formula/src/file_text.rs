@@ -9,8 +9,8 @@
 
 use crate::ast::{BinaryOperator, FormulaExpr, StructuredRefSpecifier, UnaryOperator};
 use crate::functions::registry;
-use crate::sheets::quoted;
 use crate::shape::takes_single_value;
+use crate::sheets::quoted;
 
 const FUNCTION: &str = "_xlfn.";
 const WORKSHEET_FUNCTION: &str = "_xlws.";
@@ -20,13 +20,42 @@ const OPTIONAL_PARAMETER: &str = "_xlop.";
 
 /// Functions without a number in the original function table that Excel nevertheless
 /// stores without a prefix.
-const NEVER_PREFIXED: &[&str] = &["EUROCONVERT", "ISO.CEILING", "JIS", "NETWORKDAYS.INTL", "WORKDAY.INTL"];
+const NEVER_PREFIXED: &[&str] = &[
+    "EUROCONVERT",
+    "ISO.CEILING",
+    "JIS",
+    "NETWORKDAYS.INTL",
+    "WORKDAY.INTL",
+];
 
 /// Functions that work on arrays however they are used.
 const ARRAY_FUNCTIONS: &[&str] = &[
-    "BYCOL", "BYROW", "CHOOSECOLS", "CHOOSEROWS", "DROP", "EXPAND", "FILTER", "HSTACK", "LAMBDA", "MAKEARRAY",
-    "MAP", "RANDARRAY", "REDUCE", "SCAN", "SEQUENCE", "SORT", "SORTBY", "TAKE", "TEXTSPLIT", "TOCOL", "TOROW",
-    "TRIMRANGE", "UNIQUE", "VSTACK", "WRAPCOLS", "WRAPROWS",
+    "BYCOL",
+    "BYROW",
+    "CHOOSECOLS",
+    "CHOOSEROWS",
+    "DROP",
+    "EXPAND",
+    "FILTER",
+    "HSTACK",
+    "LAMBDA",
+    "MAKEARRAY",
+    "MAP",
+    "RANDARRAY",
+    "REDUCE",
+    "SCAN",
+    "SEQUENCE",
+    "SORT",
+    "SORTBY",
+    "TAKE",
+    "TEXTSPLIT",
+    "TOCOL",
+    "TOROW",
+    "TRIMRANGE",
+    "UNIQUE",
+    "VSTACK",
+    "WRAPCOLS",
+    "WRAPROWS",
 ];
 
 /// The spelling for a file. `array` says whether it will be stored as an array formula.
@@ -78,12 +107,17 @@ pub fn from_file(formula: &str) -> String {
                 index = end + 1;
             }
             _ => {
-                if strip(word, OPTIONAL_PARAMETER).len() < word.len() && is_declaration(&pieces, index) {
+                if strip(word, OPTIONAL_PARAMETER).len() < word.len()
+                    && is_declaration(&pieces, index)
+                {
                     out.push('[');
                     out.push_str(strip(word, OPTIONAL_PARAMETER));
                     out.push(']');
                 } else {
-                    out.push_str(strip(strip(strip(bare, WORKSHEET_FUNCTION), PARAMETER), OPTIONAL_PARAMETER));
+                    out.push_str(strip(
+                        strip(strip(bare, WORKSHEET_FUNCTION), PARAMETER),
+                        OPTIONAL_PARAMETER,
+                    ));
                 }
                 index += 1;
             }
@@ -101,7 +135,7 @@ pub fn mark_intersections(formula: &str, is_range: &dyn Fn(&str) -> bool) -> Str
     let mut scopes: Vec<Scope> = Vec::new();
     let mut index = 0;
     while index < pieces.len() {
-        let one_cell = scopes.last().map_or(true, Scope::takes_one_cell);
+        let one_cell = scopes.last().is_none_or(Scope::takes_one_cell);
         if let Some((end, reference)) = reference(&pieces, index) {
             let many = match reference {
                 Reference::Cells => true,
@@ -112,8 +146,10 @@ pub fn mark_intersections(formula: &str, is_range: &dyn Fn(&str) -> bool) -> Str
             let after = pieces.get(end).map(Piece::text);
             let joined = matches!(before, Some('@' | ':'))
                 || matches!(after, Some(":" | "#" | "("))
-                || (after == Some(" ") && next_word(&pieces, end).is_some_and(|next| pieces[next].starts_reference()))
-                || (out.ends_with(' ') && before.is_some_and(|c| c.is_alphanumeric() || c == ']' || c == ')'));
+                || (after == Some(" ")
+                    && next_word(&pieces, end).is_some_and(|next| pieces[next].starts_reference()))
+                || (out.ends_with(' ')
+                    && before.is_some_and(|c| c.is_alphanumeric() || c == ']' || c == ')'));
             if many && one_cell && !joined {
                 out.push('@');
             }
@@ -151,12 +187,27 @@ fn needs_array(formula: &FormulaExpr, wanted: Wanted, is_range: &dyn Fn(&str) ->
         FormulaExpr::RangeRef(range) => value && range.range.start != range.range.end,
         FormulaExpr::NameRef(name) => value && is_range(name),
         FormulaExpr::StructuredRef(reference) => {
-            value && !reference.specifiers.contains(&StructuredRefSpecifier::ThisRow)
+            value
+                && !reference
+                    .specifiers
+                    .contains(&StructuredRefSpecifier::ThisRow)
         }
-        FormulaExpr::UnaryOp { op: UnaryOperator::ImplicitIntersection, .. } => false,
-        FormulaExpr::UnaryOp { op: UnaryOperator::SpillRange, .. } => value,
-        FormulaExpr::BinaryOp { op: BinaryOperator::Range, .. } => value,
-        FormulaExpr::BinaryOp { op: BinaryOperator::Union | BinaryOperator::Intersect, .. } => false,
+        FormulaExpr::UnaryOp {
+            op: UnaryOperator::ImplicitIntersection,
+            ..
+        } => false,
+        FormulaExpr::UnaryOp {
+            op: UnaryOperator::SpillRange,
+            ..
+        } => value,
+        FormulaExpr::BinaryOp {
+            op: BinaryOperator::Range,
+            ..
+        } => value,
+        FormulaExpr::BinaryOp {
+            op: BinaryOperator::Union | BinaryOperator::Intersect,
+            ..
+        } => false,
         FormulaExpr::UnaryOp { operand, .. } => inside(operand, operand_of(wanted)),
         FormulaExpr::BinaryOp { left, right, .. } => {
             inside(left, operand_of(wanted)) || inside(right, operand_of(wanted))
@@ -234,7 +285,16 @@ impl<'a> Piece<'a> {
 }
 
 const ERRORS: &[&str] = &[
-    "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A", "#SPILL!", "#CALC!", "#GETTING_DATA",
+    "#NULL!",
+    "#DIV/0!",
+    "#VALUE!",
+    "#REF!",
+    "#NAME?",
+    "#NUM!",
+    "#N/A",
+    "#SPILL!",
+    "#CALC!",
+    "#GETTING_DATA",
 ];
 
 fn split<'a>(formula: &'a str) -> Vec<Piece<'a>> {
@@ -255,7 +315,9 @@ fn split<'a>(formula: &'a str) -> Vec<Piece<'a>> {
             }
             rest.len()
         };
-        let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '\\' | '$' | '?') || !c.is_ascii();
+        let is_word = |c: char| {
+            c.is_alphanumeric() || matches!(c, '_' | '.' | '\\' | '$' | '?') || !c.is_ascii()
+        };
         let (length, make): (usize, fn(&'a str) -> Piece<'a>) = match first {
             '"' => (quoted('"'), Piece::Text),
             '\'' => (quoted('\''), Piece::Quoted),
@@ -264,7 +326,10 @@ fn split<'a>(formula: &'a str) -> Vec<Piece<'a>> {
                 Some(error) => (error.len(), Piece::Error),
                 None => (1, Piece::Symbol),
             },
-            c if is_word(c) => (rest.find(|c| !is_word(c)).unwrap_or(rest.len()), Piece::Word),
+            c if is_word(c) => (
+                rest.find(|c| !is_word(c)).unwrap_or(rest.len()),
+                Piece::Word,
+            ),
             c => (c.len_utf8(), Piece::Symbol),
         };
         let (piece, after) = rest.split_at(length);
@@ -345,8 +410,14 @@ fn reference<'a>(pieces: &[Piece<'a>], index: usize) -> Option<(usize, Reference
     let symbol = |at: usize, text: &str| pieces.get(at) == Some(&Piece::Symbol(text));
     // `Sheet!`, `'My sheet'!`, `[1]Sheet!` or nothing
     let after_sheet = |at: usize| {
-        let name = if matches!(pieces.get(at), Some(Piece::Bracket(_))) { at + 1 } else { at };
-        if matches!(pieces.get(name), Some(Piece::Word(_) | Piece::Quoted(_))) && symbol(name + 1, "!") {
+        let name = if matches!(pieces.get(at), Some(Piece::Bracket(_))) {
+            at + 1
+        } else {
+            at
+        };
+        if matches!(pieces.get(name), Some(Piece::Word(_) | Piece::Quoted(_)))
+            && symbol(name + 1, "!")
+        {
             name + 2
         } else {
             at
@@ -378,8 +449,17 @@ fn reference<'a>(pieces: &[Piece<'a>], index: usize) -> Option<(usize, Reference
             letters.len() <= 3 && letters.chars().all(|c| c.is_ascii_alphabetic())
         };
         return match pieces.get(end) {
-            Some(Piece::Word(last)) if is_corner(word) && is_corner(last) && !symbol(end + 1, "(") => {
-                Some((end + 1, if word == last && is_cell(word) { Reference::Cell } else { Reference::Cells }))
+            Some(Piece::Word(last))
+                if is_corner(word) && is_corner(last) && !symbol(end + 1, "(") =>
+            {
+                Some((
+                    end + 1,
+                    if word == last && is_cell(word) {
+                        Reference::Cell
+                    } else {
+                        Reference::Cells
+                    },
+                ))
             }
             _ => None,
         };
@@ -387,7 +467,14 @@ fn reference<'a>(pieces: &[Piece<'a>], index: usize) -> Option<(usize, Reference
     if word.starts_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    Some((start + 1, if is_cell(word) { Reference::Cell } else { Reference::Name(word) }))
+    Some((
+        start + 1,
+        if is_cell(word) {
+            Reference::Cell
+        } else {
+            Reference::Name(word)
+        },
+    ))
 }
 
 fn is_cell(word: &str) -> bool {
@@ -408,8 +495,15 @@ fn primary_end(pieces: &[Piece], index: usize) -> Option<usize> {
     if let Some((end, _)) = reference(pieces, index) {
         return Some(end);
     }
-    let open = if matches!(pieces.get(index), Some(Piece::Word(_))) { index + 1 } else { index };
-    (pieces.get(open)? == &Piece::Symbol("(")).then(|| closing(pieces, open)).flatten().map(|end| end + 1)
+    let open = if matches!(pieces.get(index), Some(Piece::Word(_))) {
+        index + 1
+    } else {
+        index
+    };
+    (pieces.get(open)? == &Piece::Symbol("("))
+        .then(|| closing(pieces, open))
+        .flatten()
+        .map(|end| end + 1)
 }
 
 /// What encloses the current position: a call, a group or an array constant.
@@ -447,7 +541,7 @@ fn follow(scopes: &mut Vec<Scope>, pieces: &[Piece], index: usize) {
             scopes.push(Scope {
                 function,
                 argument: 0,
-                outside_takes_one_cell: scopes.last().map_or(true, Scope::takes_one_cell),
+                outside_takes_one_cell: scopes.last().is_none_or(Scope::takes_one_cell),
                 names: Vec::new(),
                 pending: None,
             });
@@ -469,7 +563,10 @@ fn follow(scopes: &mut Vec<Scope>, pieces: &[Piece], index: usize) {
 
 /// Whether the word at `index` is a whole argument with another after it.
 fn is_declaration(pieces: &[Piece], index: usize) -> bool {
-    let before = pieces[..index].iter().rev().find(|piece| !piece.text().trim().is_empty());
+    let before = pieces[..index]
+        .iter()
+        .rev()
+        .find(|piece| !piece.text().trim().is_empty());
     matches!(before.map(Piece::text), Some("(" | ","))
         && next_word(pieces, index + 1).is_some_and(|next| pieces[next].text() == ",")
 }
@@ -488,7 +585,10 @@ impl Writer<'_> {
         let mut index = start;
         while index < end {
             let piece = self.pieces[index];
-            let continues = matches!(index.checked_sub(1).map(|at| self.pieces[at].text()), Some("!" | ":"));
+            let continues = matches!(
+                index.checked_sub(1).map(|at| self.pieces[at].text()),
+                Some("!" | ":")
+            );
             if piece.starts_reference() && !continues {
                 self.reference_start = self.out.len();
             }
@@ -501,15 +601,18 @@ impl Writer<'_> {
                 Piece::Word(word) => self.word(index, word),
                 Piece::Bracket(text) => self.bracket(index, text),
                 Piece::Symbol("#") => {
-                    self.out.insert_str(self.reference_start, "_xlfn.ANCHORARRAY(");
+                    self.out
+                        .insert_str(self.reference_start, "_xlfn.ANCHORARRAY(");
                     self.out.push(')');
                 }
                 Piece::Symbol("@") => {
                     let operand = next_word(self.pieces, index + 1).unwrap_or(end);
                     let after = primary_end(self.pieces, operand).unwrap_or(end).min(end);
-                    let one_cell = self.scopes.last().map_or(true, Scope::takes_one_cell);
-                    let implied = !self.array && one_cell && reference(self.pieces, operand).is_some();
-                    self.out.push_str(if implied { "" } else { "_xlfn.SINGLE(" });
+                    let one_cell = self.scopes.last().is_none_or(Scope::takes_one_cell);
+                    let implied =
+                        !self.array && one_cell && reference(self.pieces, operand).is_some();
+                    self.out
+                        .push_str(if implied { "" } else { "_xlfn.SINGLE(" });
                     self.run(operand, after);
                     self.out.push_str(if implied { "" } else { ")" });
                     index = after;
@@ -527,16 +630,24 @@ impl Writer<'_> {
     fn word(&mut self, index: usize, word: &str) {
         let next = self.pieces.get(index + 1).map(Piece::text);
         let previous = index.checked_sub(1).map(|at| self.pieces[at].text());
-        if previous != Some("!") && next != Some("!") && next.map_or(true, |next| !next.starts_with('[')) {
+        if previous != Some("!")
+            && next != Some("!")
+            && next.is_none_or(|next| !next.starts_with('['))
+        {
             if self.declares(index) {
-                let scope = self.scopes.last_mut().expect("a declaration is inside a call");
+                let scope = self
+                    .scopes
+                    .last_mut()
+                    .expect("a declaration is inside a call");
                 scope.pending = Some(word.to_string());
                 self.out.push_str(PARAMETER);
             } else if self.is_parameter(word) {
                 self.out.push_str(PARAMETER);
             } else if next == Some("(") {
                 let name = word.to_ascii_uppercase();
-                let is_new = registry().get(&name).is_some_and(|function| function.iftab.is_none());
+                let is_new = registry()
+                    .get(&name)
+                    .is_some_and(|function| function.iftab.is_none());
                 if is_new && !NEVER_PREFIXED.contains(&name.as_str()) {
                     self.out.push_str(FUNCTION);
                     if matches!(name.as_str(), "FILTER" | "SORT") {
@@ -552,12 +663,20 @@ impl Writer<'_> {
 
     fn bracket(&mut self, index: usize, text: &str) {
         let inside = text.trim_start_matches('[').trim_end_matches(']');
-        if self.scopes.last().is_some_and(|scope| scope.function == "LAMBDA") && is_declaration(self.pieces, index) {
+        if self
+            .scopes
+            .last()
+            .is_some_and(|scope| scope.function == "LAMBDA")
+            && is_declaration(self.pieces, index)
+        {
             let scope = self.scopes.last_mut().expect("checked above");
             scope.pending = Some(inside.to_string());
             self.out.push_str(OPTIONAL_PARAMETER);
             self.out.push_str(inside);
-        } else if let Some(columns) = text.strip_prefix("[@").and_then(|rest| rest.strip_suffix(']')) {
+        } else if let Some(columns) = text
+            .strip_prefix("[@")
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
             if columns.is_empty() {
                 self.out.push_str("[#This Row]");
             } else if columns.starts_with('[') {
@@ -572,15 +691,23 @@ impl Writer<'_> {
 
     /// Whether the word at `index` introduces a name.
     fn declares(&self, index: usize) -> bool {
-        self.scopes.last().is_some_and(|scope| match scope.function.as_str() {
-            "LET" => scope.argument % 2 == 0,
-            "LAMBDA" => true,
-            _ => false,
-        }) && is_declaration(self.pieces, index)
+        self.scopes
+            .last()
+            .is_some_and(|scope| match scope.function.as_str() {
+                "LET" => scope.argument % 2 == 0,
+                "LAMBDA" => true,
+                _ => false,
+            })
+            && is_declaration(self.pieces, index)
     }
 
     fn is_parameter(&self, word: &str) -> bool {
-        self.scopes.iter().any(|scope| scope.names.iter().any(|name| name.eq_ignore_ascii_case(word)))
+        self.scopes.iter().any(|scope| {
+            scope
+                .names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(word))
+        })
     }
 }
 
@@ -623,29 +750,56 @@ mod tests {
     #[test]
     fn functions_and_their_names() {
         both_ways("=XLOOKUP(A1,B:B,C:C)", "=_xlfn.XLOOKUP(A1,B:B,C:C)");
-        both_ways("=SUM(SORT(FILTER(A:A,B:B>1)))", "=SUM(_xlfn._xlws.SORT(_xlfn._xlws.FILTER(A:A,B:B>1)))");
-        both_ways("=LET(x,1,y,x+1,x*y)", "=_xlfn.LET(_xlpm.x,1,_xlpm.y,_xlpm.x+1,_xlpm.x*_xlpm.y)");
-        both_ways("=LET(f, LAMBDA(a,a^2), f(3))", "=_xlfn.LET(_xlpm.f, _xlfn.LAMBDA(_xlpm.a,_xlpm.a^2), _xlpm.f(3))");
+        both_ways(
+            "=SUM(SORT(FILTER(A:A,B:B>1)))",
+            "=SUM(_xlfn._xlws.SORT(_xlfn._xlws.FILTER(A:A,B:B>1)))",
+        );
+        both_ways(
+            "=LET(x,1,y,x+1,x*y)",
+            "=_xlfn.LET(_xlpm.x,1,_xlpm.y,_xlpm.x+1,_xlpm.x*_xlpm.y)",
+        );
+        both_ways(
+            "=LET(f, LAMBDA(a,a^2), f(3))",
+            "=_xlfn.LET(_xlpm.f, _xlfn.LAMBDA(_xlpm.a,_xlpm.a^2), _xlpm.f(3))",
+        );
         // A name means something else before LET defines it and after LET ends.
-        assert_eq!(to_file("LET(x,x+1,x)+x", true), "_xlfn.LET(_xlpm.x,x+1,_xlpm.x)+x");
+        assert_eq!(
+            to_file("LET(x,x+1,x)+x", true),
+            "_xlfn.LET(_xlpm.x,x+1,_xlpm.x)+x"
+        );
         assert_eq!(to_file("x+Margin(1)", true), "x+Margin(1)");
     }
 
     #[test]
     fn text_and_sheet_names_are_left_alone() {
-        both_ways("=IF(A1=\"IFS(\"\"x\"\")\",'It''s LET(x)'!A1,#N/A)", "=IF(A1=\"IFS(\"\"x\"\")\",'It''s LET(x)'!A1,#N/A)");
-        assert_eq!(from_file("=\"_xlfn.IFS\"&_xlfn.IFS(A1,1)"), "=\"_xlfn.IFS\"&IFS(A1,1)");
+        both_ways(
+            "=IF(A1=\"IFS(\"\"x\"\")\",'It''s LET(x)'!A1,#N/A)",
+            "=IF(A1=\"IFS(\"\"x\"\")\",'It''s LET(x)'!A1,#N/A)",
+        );
+        assert_eq!(
+            from_file("=\"_xlfn.IFS\"&_xlfn.IFS(A1,1)"),
+            "=\"_xlfn.IFS\"&IFS(A1,1)"
+        );
     }
 
     #[test]
     fn spills_intersections_and_table_rows() {
         both_ways("=SUM(Data!D1#)", "=SUM(_xlfn.ANCHORARRAY(Data!D1))");
         // Excel can't open a file that has these without quotes.
-        assert_eq!(to_file("=Q1!A1+SUM(Costs!A:A,FY24!B2)", false), "='Q1'!A1+SUM(Costs!A:A,'FY24'!B2)");
-        assert_eq!(to_file("=SUM(Q1:Q4!A1,Jan:Dec!B2)", false), "=SUM('Q1:Q4'!A1,Jan:Dec!B2)");
+        assert_eq!(
+            to_file("=Q1!A1+SUM(Costs!A:A,FY24!B2)", false),
+            "='Q1'!A1+SUM(Costs!A:A,'FY24'!B2)"
+        );
+        assert_eq!(
+            to_file("=SUM(Q1:Q4!A1,Jan:Dec!B2)", false),
+            "=SUM('Q1:Q4'!A1,Jan:Dec!B2)"
+        );
         both_ways("=SUM(@A:A,1)", "=SUM(_xlfn.SINGLE(A:A),1)");
         both_ways("=@INDEX(A:A,2)*2", "=_xlfn.SINGLE(INDEX(A:A,2))*2");
-        assert_eq!(to_file("=[@Price]*T[@[Unit cost]]", false), "=[[#This Row],[Price]]*T[[#This Row],[Unit cost]]");
+        assert_eq!(
+            to_file("=[@Price]*T[@[Unit cost]]", false),
+            "=[[#This Row],[Price]]*T[[#This Row],[Unit cost]]"
+        );
         assert_eq!(to_file("=SUM(T[@])", false), "=SUM(T[#This Row])");
     }
 
@@ -658,7 +812,10 @@ mod tests {
             ("=IF(Sales>0,Rate,T[Cost])", "=IF(@Sales>0,Rate,@T[Cost])"),
             // These want the range.
             ("=SUM(A:A)", "=SUM(A:A)"),
-            ("=LOOKUP(2,1/(A1:A9=1),B1:B9)", "=LOOKUP(2,1/(A1:A9=1),B1:B9)"),
+            (
+                "=LOOKUP(2,1/(A1:A9=1),B1:B9)",
+                "=LOOKUP(2,1/(A1:A9=1),B1:B9)",
+            ),
             ("=A:A 3:3", "=A:A 3:3"),
             ("=A1+B2:B2", "=A1+B2:B2"),
             ("=[1]!Rate(\"x\")", "=[1]!Rate(\"x\")"),
@@ -670,13 +827,34 @@ mod tests {
 
     #[test]
     fn which_formulas_are_array_formulas() {
-        let array = |formula: &str| works_on_arrays(&crate::parse_formula(formula).unwrap(), &|name| name == "Sales");
-        for formula in ["=SUM(IF(A1:A9>0,A1:A9))", "=SUM(A1:A9*2)", "=A1:A3", "=LEN(A1:A3)", "=SUM(UNIQUE(A1:A9))",
-            "=MATCH(1,(A1:A9=1)*(B1:B9=2),0)", "=SUM(Sales*2)", "=SUM(LEN(A1:A3))", "=LET(x,A1:A3*2,SUM(x))"] {
+        let array = |formula: &str| {
+            works_on_arrays(&crate::parse_formula(formula).unwrap(), &|name| {
+                name == "Sales"
+            })
+        };
+        for formula in [
+            "=SUM(IF(A1:A9>0,A1:A9))",
+            "=SUM(A1:A9*2)",
+            "=A1:A3",
+            "=LEN(A1:A3)",
+            "=SUM(UNIQUE(A1:A9))",
+            "=MATCH(1,(A1:A9=1)*(B1:B9=2),0)",
+            "=SUM(Sales*2)",
+            "=SUM(LEN(A1:A3))",
+            "=LET(x,A1:A3*2,SUM(x))",
+        ] {
             assert!(array(formula), "{formula}");
         }
-        for formula in ["=SUM(A1:A9)", "=SUMPRODUCT((A1:A9=1)*B1:B9)", "=@A:A*2", "=VLOOKUP(A1,B:C,2,FALSE)",
-            "=SUMIFS(C:C,A:A,A1)", "=SUM(IF(A1>0,B1:B9,C1:C9))", "=INDEX(A:A,MATCH(A1,B:B,0))", "=SUM(Sales)"] {
+        for formula in [
+            "=SUM(A1:A9)",
+            "=SUMPRODUCT((A1:A9=1)*B1:B9)",
+            "=@A:A*2",
+            "=VLOOKUP(A1,B:C,2,FALSE)",
+            "=SUMIFS(C:C,A:A,A1)",
+            "=SUM(IF(A1>0,B1:B9,C1:C9))",
+            "=INDEX(A:A,MATCH(A1,B:B,0))",
+            "=SUM(Sales)",
+        ] {
             assert!(!array(formula), "{formula}");
         }
     }

@@ -176,7 +176,9 @@ fn emit_expr(
             log::warn!("external workbook reference compilation not supported, emitting #REF!");
             emit_error(&CellError::Ref, out)
         }
-        FormulaExpr::Call { .. } => Err("calling a LAMBDA in place is not supported in .xlsb".to_string()),
+        FormulaExpr::Call { .. } => {
+            Err("calling a LAMBDA in place is not supported in .xlsb".to_string())
+        }
         FormulaExpr::ExternalFunction { name, args, .. } => {
             emit_external_function(name, args, ctx, out, extra)
         }
@@ -239,7 +241,7 @@ fn func_token_class(iftab: u16, context: OperandClass) -> OperandClass {
 }
 
 fn emit_number(n: f64, out: &mut Vec<u8>) -> Result<(), String> {
-    if n >= 0.0 && n <= 65535.0 && n == n.floor() && !n.is_nan() {
+    if (0.0..=65535.0).contains(&n) && n == n.floor() && !n.is_nan() {
         out.push(ptg::PTG_INT);
         out.extend_from_slice(&(n as u16).to_le_bytes());
     } else {
@@ -494,11 +496,17 @@ fn emit_function(
             return Ok(());
         }
         // IF short-circuit (PtgAttrIf / PtgAttrGoto), 2- and 3-arg forms.
-        if func_idx == 1 && (args.len() == 2 || args.len() == 3) && emit_optimized_if(args, ctx, out, extra, class)? {
+        if func_idx == 1
+            && (args.len() == 2 || args.len() == 3)
+            && emit_optimized_if(args, ctx, out, extra, class)?
+        {
             return Ok(());
         }
         // CHOOSE jump table (PtgAttrChoose).
-        if func_idx == 100 && args.len() >= 2 && emit_optimized_choose(args, ctx, out, extra, class)? {
+        if func_idx == 100
+            && args.len() >= 2
+            && emit_optimized_choose(args, ctx, out, extra, class)?
+        {
             return Ok(());
         }
         // Analysis-ToolPak functions (Ftab 384..=476) take by-reference
@@ -577,12 +585,30 @@ fn emit_optimized_if(
     // leaked rgcb would be duplicated and shift every PtgArray offset.
     let mut scratch_extra = Vec::new();
     let mut cond_bytes = Vec::new();
-    emit_expr(cond, ctx, &mut cond_bytes, &mut scratch_extra, function_arg_class(1, 0))?;
+    emit_expr(
+        cond,
+        ctx,
+        &mut cond_bytes,
+        &mut scratch_extra,
+        function_arg_class(1, 0),
+    )?;
     let mut t_bytes = Vec::new();
-    emit_expr(t_branch, ctx, &mut t_bytes, &mut scratch_extra, function_arg_class(1, 1))?;
+    emit_expr(
+        t_branch,
+        ctx,
+        &mut t_bytes,
+        &mut scratch_extra,
+        function_arg_class(1, 1),
+    )?;
     let mut f_bytes = Vec::new();
     if let Some(f) = f_branch {
-        emit_expr(f, ctx, &mut f_bytes, &mut scratch_extra, function_arg_class(1, 2))?;
+        emit_expr(
+            f,
+            ctx,
+            &mut f_bytes,
+            &mut scratch_extra,
+            function_arg_class(1, 2),
+        )?;
     }
 
     let attr_if_offset = t_bytes.len() + 4;
@@ -644,12 +670,24 @@ fn emit_optimized_choose(
 
     let mut scratch_extra = Vec::new();
     let mut selector_bytes = Vec::new();
-    emit_expr(selector, ctx, &mut selector_bytes, &mut scratch_extra, function_arg_class(100, 0))?;
+    emit_expr(
+        selector,
+        ctx,
+        &mut selector_bytes,
+        &mut scratch_extra,
+        function_arg_class(100, 0),
+    )?;
 
     let mut choice_bytes: Vec<Vec<u8>> = Vec::with_capacity(nc);
     for (i, c) in choices.iter().enumerate() {
         let mut buf = Vec::new();
-        emit_expr(c, ctx, &mut buf, &mut scratch_extra, function_arg_class(100, i + 1))?;
+        emit_expr(
+            c,
+            ctx,
+            &mut buf,
+            &mut scratch_extra,
+            function_arg_class(100, i + 1),
+        )?;
         choice_bytes.push(buf);
     }
 
@@ -762,12 +800,18 @@ mod tests {
         /// constructs the compiler special-cases: IF/CHOOSE/SUM attrs,
         /// array constants, unions, parens, unary operators.
         fn arb_formula() -> impl Strategy<Value = String> {
-            let cell = (0..26u8, 1..200u32)
-                .prop_map(|(c, r)| format!("{}{}", (b'A' + c) as char, r));
+            let cell =
+                (0..26u8, 1..200u32).prop_map(|(c, r)| format!("{}{}", (b'A' + c) as char, r));
             let area = (0..26u8, 1..50u32, 0..26u8, 1..50u32).prop_map(|(c1, r1, c2, r2)| {
                 let (c1, c2) = (c1.min(c2), c1.max(c2));
                 let (r1, r2) = (r1.min(r2), r1.max(r2));
-                format!("{}{}:{}{}", (b'A' + c1) as char, r1, (b'A' + c2) as char, r2)
+                format!(
+                    "{}{}:{}{}",
+                    (b'A' + c1) as char,
+                    r1,
+                    (b'A' + c2) as char,
+                    r2
+                )
             });
             let leaf = prop_oneof![
                 (0..10_000i32).prop_map(|n| n.to_string()),
@@ -792,19 +836,14 @@ mod tests {
                     Just("<"),
                 ];
                 prop_oneof![
-                    (inner.clone(), op, inner.clone())
-                        .prop_map(|(a, op, b)| format!("{a}{op}{b}")),
+                    (inner.clone(), op, inner.clone()).prop_map(|(a, op, b)| format!("{a}{op}{b}")),
                     inner.clone().prop_map(|a| format!("({a})")),
                     inner.clone().prop_map(|a| format!("-{a}")),
                     inner.clone().prop_map(|a| format!("SUM({a})")),
-                    (inner.clone(), inner.clone())
-                        .prop_map(|(a, b)| format!("IF({a}>0,{a},{b})")),
-                    (inner.clone(), inner.clone())
-                        .prop_map(|(a, b)| format!("MAX({a},{b})")),
-                    (inner.clone(), inner.clone())
-                        .prop_map(|(a, b)| format!("CHOOSE(1,{a},{b})")),
-                    (area.clone(), area.clone())
-                        .prop_map(|(a, b)| format!("COUNT(({a},{b}))")),
+                    (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("IF({a}>0,{a},{b})")),
+                    (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("MAX({a},{b})")),
+                    (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("CHOOSE(1,{a},{b})")),
+                    (area.clone(), area.clone()).prop_map(|(a, b)| format!("COUNT(({a},{b}))")),
                 ]
             })
             .prop_map(|e| format!("={e}"))
@@ -954,7 +993,13 @@ mod tests {
         assert_eq!(tokens[5], ParsedToken::AttrSkip { offset: 9 });
         assert_eq!(tokens[6], ParsedToken::Bool(false));
         assert_eq!(tokens[7], ParsedToken::AttrSkip { offset: 3 });
-        assert_eq!(tokens[8], ParsedToken::FuncVar { argc: 3, func_idx: 1 });
+        assert_eq!(
+            tokens[8],
+            ParsedToken::FuncVar {
+                argc: 3,
+                func_idx: 1
+            }
+        );
     }
 
     #[test]

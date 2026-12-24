@@ -68,8 +68,8 @@ fn workbook_style_fingerprint(workbook: &Workbook) -> u64 {
         sheet_idx.hash(&mut hasher);
         sheet.name().hash(&mut hasher);
         let mut style_hashes = BTreeSet::new();
-        for style_index in std::iter::once(0)
-            .chain(sheet.iter_cells().map(|(_, _, cell)| cell.style_index))
+        for style_index in
+            std::iter::once(0).chain(sheet.iter_cells().map(|(_, _, cell)| cell.style_index))
         {
             let mut style_hasher = DefaultHasher::new();
             style_index.hash(&mut style_hasher);
@@ -430,7 +430,6 @@ impl XlsxStyleTable {
         tag.push_attribute(("count", count.as_str()));
         w.write_event(Event::Start(tag))?;
         for named_style in &self.named_styles {
-
             let xf_id = named_style.xf_id.to_string();
             let mut cell_style = BytesStart::new("cellStyle");
             cell_style.push_attribute(("name", named_style.name.as_str()));
@@ -553,7 +552,6 @@ fn write_font_xml(w: &mut XmlWriter, font: &FontStyle) -> std::io::Result<()> {
     if !matches!(font.color, Color::Auto) {
         write_color_xml(w, "color", &font.color)?;
     }
-
 
     w.create_element("name")
         .with_attribute(("val", font.name.as_str()))
@@ -1289,9 +1287,6 @@ pub(crate) fn read_styles_xml<R: Read>(reader: R) -> XlsxResult<ParsedStyles> {
                 }
 
                 b"xf" if in_cell_xfs || in_cell_style_xfs => {
-                    if in_cell_style_xfs {
-                    } else {
-                    }
                     current_xf = Some(parse_xf_attrs(&e));
                     current_xf_target = Some(if in_cell_style_xfs {
                         XfTarget::CellStyle
@@ -1787,9 +1782,6 @@ pub(crate) fn read_styles_xml<R: Read>(reader: R) -> XlsxResult<ParsedStyles> {
 
                 // xf can be empty (no child elements)
                 b"xf" if in_cell_xfs || in_cell_style_xfs => {
-                    if in_cell_style_xfs {
-                    } else {
-                    }
                     let xf = parse_xf_attrs(&e);
                     if in_cell_style_xfs {
                         cell_style_xf_defs.push(xf);
@@ -2184,97 +2176,6 @@ fn parse_color_attrs(e: &quick_xml::events::BytesStart<'_>) -> Color {
     Color::Auto
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_read_styles_cell_xf_inherits_from_cell_style_xf() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="2">
-    <font><sz val="11"/><name val="Calibri"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/></font>
-  </fonts>
-  <fills count="2">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-  </fills>
-  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
-  <cellStyleXfs count="2">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1"/>
-  </cellStyleXfs>
-  <cellXfs count="1">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="1"/>
-  </cellXfs>
-  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
-</styleSheet>"#;
-
-        let parsed = read_styles_xml(xml.as_bytes()).expect("parse styles");
-        assert_eq!(parsed.cell_styles.len(), 1);
-        assert!(parsed.cell_styles[0].font.bold);
-    }
-
-    #[test]
-    fn test_read_styles_cell_xf_can_override_base_with_apply_flag() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="2">
-    <font><sz val="11"/><name val="Calibri"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/></font>
-  </fonts>
-  <fills count="2">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-  </fills>
-  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
-  <cellStyleXfs count="2">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1"/>
-  </cellStyleXfs>
-  <cellXfs count="1">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="1" applyFont="1"/>
-  </cellXfs>
-  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
-</styleSheet>"#;
-
-        let parsed = read_styles_xml(xml.as_bytes()).expect("parse styles");
-        assert_eq!(parsed.cell_styles.len(), 1);
-        assert!(!parsed.cell_styles[0].font.bold);
-    }
-
-    #[test]
-    fn test_read_styles_font_family_charset_scheme() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="1">
-    <font>
-      <sz val="11"/>
-      <name val="Calibri"/>
-      <family val="2"/>
-      <charset val="1"/>
-      <scheme val="minor"/>
-    </font>
-  </fonts>
-  <fills count="2">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-  </fills>
-  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
-  <cellXfs count="1">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
-  </cellXfs>
-</styleSheet>"#;
-
-        let parsed = read_styles_xml(xml.as_bytes()).expect("parse styles");
-        let font = &parsed.cell_styles[0].font;
-        assert_eq!(font.family, Some(2));
-        assert_eq!(font.charset, Some(1));
-        assert_eq!(font.scheme.as_deref(), Some("minor"));
-    }
-}
-
 fn str_to_pattern_type(s: &str) -> Option<PatternType> {
     Some(match s {
         "none" => PatternType::None,
@@ -2409,5 +2310,96 @@ fn parse_alignment_attrs(e: &quick_xml::events::BytesStart<'_>, align: &mut Alig
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_read_styles_cell_xf_inherits_from_cell_style_xf() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="2">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="2">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1"/>
+  </cellStyleXfs>
+  <cellXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="1"/>
+  </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>"#;
+
+        let parsed = read_styles_xml(xml.as_bytes()).expect("parse styles");
+        assert_eq!(parsed.cell_styles.len(), 1);
+        assert!(parsed.cell_styles[0].font.bold);
+    }
+
+    #[test]
+    fn test_read_styles_cell_xf_can_override_base_with_apply_flag() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="2">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="2">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1"/>
+  </cellStyleXfs>
+  <cellXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="1" applyFont="1"/>
+  </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>"#;
+
+        let parsed = read_styles_xml(xml.as_bytes()).expect("parse styles");
+        assert_eq!(parsed.cell_styles.len(), 1);
+        assert!(!parsed.cell_styles[0].font.bold);
+    }
+
+    #[test]
+    fn test_read_styles_font_family_charset_scheme() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="1">
+    <font>
+      <sz val="11"/>
+      <name val="Calibri"/>
+      <family val="2"/>
+      <charset val="1"/>
+      <scheme val="minor"/>
+    </font>
+  </fonts>
+  <fills count="2">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellXfs>
+</styleSheet>"#;
+
+        let parsed = read_styles_xml(xml.as_bytes()).expect("parse styles");
+        let font = &parsed.cell_styles[0].font;
+        assert_eq!(font.family, Some(2));
+        assert_eq!(font.charset, Some(1));
+        assert_eq!(font.scheme.as_deref(), Some("minor"));
     }
 }

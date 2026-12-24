@@ -483,7 +483,7 @@ mod tests {
         let mut t = vec![0x45]; // tAreaV = 0x25 + 0x20
         t.extend_from_slice(&0u32.to_le_bytes()); // first_row=0
         t.extend_from_slice(&9u32.to_le_bytes()); // last_row=9
-        let fc: u16 = 0x0000 | 0x4000 | 0x8000; // col=0, both relative
+        let fc: u16 = 0x4000 | 0x8000; // col=0, both relative
         t.extend_from_slice(&fc.to_le_bytes());
         t.extend_from_slice(&fc.to_le_bytes());
         t.push(0x19);
@@ -1920,6 +1920,9 @@ mod tests {
         assert_eq!(ws.form_control_count(), 1);
         let control = ws.form_controls().next().unwrap();
         assert_eq!(control.payload.caption_text().as_deref(), Some("tick"));
-        assert_eq!(control.object.unwrap().meta.name.as_deref(), Some("Check Box 1"));
+        assert_eq!(
+            control.object.unwrap().meta.name.as_deref(),
+            Some("Check Box 1")
+        );
     }
 }

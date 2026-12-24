@@ -1,8 +1,8 @@
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 
-use duke_sheets_formula::file_text::to_file;
 use super::{XlsxResult, XmlWriter};
 use crate::text;
+use duke_sheets_formula::file_text::to_file;
 
 pub(super) fn write_data_validations(
     w: &mut XmlWriter,

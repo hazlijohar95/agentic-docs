@@ -17,8 +17,8 @@ use crate::opc::{
     CT_DRAWING, CT_SHARED_STRINGS, CT_SHEET_METADATA, CT_STYLES, CT_TABLE, CT_THEME,
     CT_VML_DRAWING, CT_WORKBOOK, CT_WORKSHEET,
 };
-use crate::text;
 use crate::styles::{roundtrip_theme_data_for, XlsxStyleTable};
+use crate::text;
 use duke_sheets_core::style::Color;
 use duke_sheets_core::{CellAddress, CellRange, SheetSlot, Workbook};
 use form_controls::radio_head_flags;
@@ -332,7 +332,11 @@ fn write_data_table(
     let (row_input, col_input) = inputs.split_once(',').unwrap_or((inputs, ""));
     let flag = |on: bool| if on { "1" } else { "0" };
     let two = !row_input.is_empty() && !col_input.is_empty();
-    let first = if row_input.is_empty() { col_input } else { row_input };
+    let first = if row_input.is_empty() {
+        col_input
+    } else {
+        row_input
+    };
     let range = range.to_a1_string();
     let mut element = element
         .with_attribute(("t", "dataTable"))
@@ -377,11 +381,9 @@ fn plan_raw_part(
         .iter()
         .find(|plan| plan.path.eq_ignore_ascii_case(&path))
     {
-        Some(existing) if existing.content_type != content_type => {
-            Err(XlsxError::InvalidFormat(format!(
-                "conflicting content types for raw part {path}"
-            )))
-        }
+        Some(existing) if existing.content_type != content_type => Err(XlsxError::InvalidFormat(
+            format!("conflicting content types for raw part {path}"),
+        )),
         Some(_) => Ok(()),
         None => {
             plans.push(RawPartPlan { path, content_type });
@@ -401,7 +403,7 @@ fn raw_part_content_type(rel_type: &str, path: &str) -> &'static str {
             .and_then(|extension| {
                 duke_sheets_chart::ImageFormat::from_extension(&extension)
                     .map(drawing::image_format_mime)
-                    .or_else(|| match extension.as_str() {
+                    .or(match extension.as_str() {
                         "xml" => Some("application/xml"),
                         "vml" => Some(CT_VML_DRAWING),
                         _ => None,
@@ -1701,7 +1703,9 @@ impl XlsxWriter {
                 w.write_event(Event::Start(BytesStart::new("externalReferences")))?;
                 for index in 1..=workbook.external_books().len() {
                     let id = format!("rIdLink{index}");
-                    w.create_element("externalReference").with_attribute(("r:id", id.as_str())).write_empty()?;
+                    w.create_element("externalReference")
+                        .with_attribute(("r:id", id.as_str()))
+                        .write_empty()?;
                 }
                 w.write_event(Event::End(BytesEnd::new("externalReferences")))?;
             }
@@ -1837,7 +1841,9 @@ impl XlsxWriter {
         if let Some(ref part) = chart.color_style {
             let color_path = format!("xl/charts/colors{}.xml", chart_num);
             zip.start_file(&color_path, options)?;
-            zip.write_all(&duke_sheets_chart::write::chart_color_style_part_bytes(part))?;
+            zip.write_all(&duke_sheets_chart::write::chart_color_style_part_bytes(
+                part,
+            ))?;
         }
         Ok(())
     }
@@ -2535,7 +2541,17 @@ impl XlsxWriter {
                 (Some(cols), None) | (None, Some(cols)) => {
                     for col in cols {
                         let cell = sheet.cell_at(row, *col).unwrap_or(&empty_cell);
-                        Self::write_cell(w, row, *col, cell, sheet_index, style_table, sst, sheet, formulas)?;
+                        Self::write_cell(
+                            w,
+                            row,
+                            *col,
+                            cell,
+                            sheet_index,
+                            style_table,
+                            sst,
+                            sheet,
+                            formulas,
+                        )?;
                     }
                 }
                 (Some(grid_cols), Some(formula_only_cols)) => {
@@ -2644,10 +2660,15 @@ impl XlsxWriter {
 
         // Only the first cell of a data table has the table, the others just their value.
         let data_table = formulas.data_tables.get(&(row, col));
-        let formula = worksheet.formula_data_at(row, col).filter(|_| data_table != Some(&None));
+        let formula = worksheet
+            .formula_data_at(row, col)
+            .filter(|_| data_table != Some(&None));
         if let Some(formula) = formula {
             let is_array = formulas.arrays.contains(&(row, col));
-            let formula_text = to_file(formula.text.strip_prefix('=').unwrap_or(&formula.text), is_array);
+            let formula_text = to_file(
+                formula.text.strip_prefix('=').unwrap_or(&formula.text),
+                is_array,
+            );
             let mut c = BytesStart::new("c");
             c.push_attribute(("r", cell_ref.as_str()));
             if xf_id != 0 {
@@ -2676,7 +2697,9 @@ impl XlsxWriter {
                 } else {
                     format!("{cell_ref}:{}", last.to_a1_string())
                 };
-                f = f.with_attribute(("t", "array")).with_attribute(("ref", spill.as_str()));
+                f = f
+                    .with_attribute(("t", "array"))
+                    .with_attribute(("ref", spill.as_str()));
             }
             if let Some(Some(range)) = data_table {
                 write_data_table(f, &formula.text, range)?;
@@ -4071,15 +4094,18 @@ mod tests {
 
         // Read the handcrafted XLSX.
         let mut wb = XlsxReader::read(Cursor::new(&xlsx_buf)).unwrap();
-        wb.worksheet_mut(0).unwrap().add_form_control(
-            duke_sheets_core::FormControl::new(duke_sheets_core::FormControlKind::Checkbox {
-                caption: "linked".into(),
-                state: duke_sheets_core::CheckState::Checked,
-                cell_link: Some("$A$1".into()),
-                no_3d: false,
-            }),
-            duke_sheets_chart::DrawingAnchor::default(),
-        ).unwrap();
+        wb.worksheet_mut(0)
+            .unwrap()
+            .add_form_control(
+                duke_sheets_core::FormControl::new(duke_sheets_core::FormControlKind::Checkbox {
+                    caption: "linked".into(),
+                    state: duke_sheets_core::CheckState::Checked,
+                    cell_link: Some("$A$1".into()),
+                    no_3d: false,
+                }),
+                duke_sheets_chart::DrawingAnchor::default(),
+            )
+            .unwrap();
         let snapshot = wb.synchronized_for_save().unwrap();
 
         // Write a linked-cell-synchronized snapshot back out.
@@ -4195,7 +4221,9 @@ mod tests {
         chart.title = Some("Pie Chart".to_string());
         let s = DataSeries::new(DataReference::formula("Sheet1!$B$1:$B$3")).with_name("Slices");
         chart.add_series(s);
-        sheet.add_chart(chart, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+        sheet
+            .add_chart(chart, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let mut out = Cursor::new(Vec::new());
         XlsxWriter::write(&wb, &mut out).unwrap();
@@ -4221,7 +4249,9 @@ mod tests {
         let s = DataSeries::new(DataReference::formula("Sheet1!$B$1:$B$5"))
             .with_categories(DataReference::formula("Sheet1!$A$1:$A$5"));
         chart.add_series(s);
-        sheet.add_chart(chart, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+        sheet
+            .add_chart(chart, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let mut out = Cursor::new(Vec::new());
         XlsxWriter::write(&wb, &mut out).unwrap();
@@ -4255,12 +4285,16 @@ mod tests {
         c1.title = Some("Line Chart".to_string());
         c1.add_series(DataSeries::new(DataReference::formula("Sheet1!$A$1:$A$5")));
         c1.legend = Some(Legend::new(LegendPosition::Right));
-        sheet.add_chart(c1, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+        sheet
+            .add_chart(c1, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let mut c2 = Chart::new(ChartType::BarClustered);
         c2.title = Some("Bar Chart".to_string());
         c2.add_series(DataSeries::new(DataReference::formula("Sheet1!$B$1:$B$5")));
-        sheet.add_chart(c2, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+        sheet
+            .add_chart(c2, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let mut out = Cursor::new(Vec::new());
         XlsxWriter::write(&wb, &mut out).unwrap();
@@ -4270,10 +4304,7 @@ mod tests {
         let wb2_sheet = wb2.worksheet(0).unwrap();
         assert_eq!(wb2_sheet.chart_count(), 2);
 
-        let types: Vec<&ChartType> = wb2_sheet
-            .charts()
-            .map(|c| &c.payload.chart_type)
-            .collect();
+        let types: Vec<&ChartType> = wb2_sheet.charts().map(|c| &c.payload.chart_type).collect();
         assert!(types.contains(&&ChartType::Line));
         assert!(types.contains(&&ChartType::BarClustered));
     }
@@ -4285,7 +4316,9 @@ mod tests {
         let mut wb = Workbook::new();
         let sheet = wb.worksheet_mut(0).unwrap();
         let chart = Chart::new(ChartType::Area);
-        sheet.add_chart(chart, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+        sheet
+            .add_chart(chart, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let mut out = Cursor::new(Vec::new());
         XlsxWriter::write(&wb, &mut out).unwrap();
@@ -4307,10 +4340,14 @@ mod tests {
 
         let mut good = Chart::new(ChartType::Line);
         good.add_series(DataSeries::new(DataReference::formula("Sheet1!$A$1:$A$5")));
-        sheet.add_chart(good, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+        sheet
+            .add_chart(good, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let unsupported = Chart::new(ChartType::Unsupported("c:ofPieChart".into()));
-        sheet.add_chart(unsupported, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+        sheet
+            .add_chart(unsupported, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let mut out = Cursor::new(Vec::new());
         XlsxWriter::write(&wb, &mut out).unwrap();
@@ -4350,7 +4387,9 @@ mod tests {
 
         let mut chart = Chart::new(ChartType::ColumnClustered);
         chart.add_series(DataSeries::new(DataReference::formula("Sheet1!$B$2:$B$3")));
-        sheet.add_chart(chart, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+        sheet
+            .add_chart(chart, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let mut out = Cursor::new(Vec::new());
         XlsxWriter::write(&wb, &mut out).unwrap();
@@ -4374,7 +4413,9 @@ mod tests {
         let sheet = wb.worksheet_mut(0).unwrap();
         let mut chart = Chart::new(ChartType::Line);
         chart.add_series(DataSeries::new(DataReference::formula("Sheet1!$A$1:$A$5")));
-        sheet.add_chart(chart, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+        sheet
+            .add_chart(chart, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let mut out = Cursor::new(Vec::new());
         XlsxWriter::write(&wb, &mut out).unwrap();
@@ -4393,14 +4434,20 @@ mod tests {
         assert!(ct.contains(CT_CHART), "wrong chart content type");
 
         let sheet_rels = read_zip_entry(bytes.clone(), "xl/worksheets/_rels/sheet1.xml.rels");
-        assert!(sheet_rels.contains(RelationshipKind::Drawing.uri()), "missing drawing rel type");
+        assert!(
+            sheet_rels.contains(RelationshipKind::Drawing.uri()),
+            "missing drawing rel type"
+        );
         assert!(
             sheet_rels.contains("../drawings/drawing1.xml"),
             "missing drawing target"
         );
 
         let drawing_rels = read_zip_entry(bytes.clone(), "xl/drawings/_rels/drawing1.xml.rels");
-        assert!(drawing_rels.contains(RelationshipKind::Chart.uri()), "missing chart rel type");
+        assert!(
+            drawing_rels.contains(RelationshipKind::Chart.uri()),
+            "missing chart rel type"
+        );
         assert!(
             drawing_rels.contains("../charts/chart1.xml"),
             "missing chart target"

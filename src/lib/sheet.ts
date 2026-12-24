@@ -27,7 +27,7 @@ export function parseCellKey(key: string): { sheetName: string; cell: XlsxCellAd
   return { sheetName, cell: { row, col } };
 }
 
-export function readCell(worksheet: Worksheet, { row, col }: XlsxCellAddress): string | number | null {
+function readCell(worksheet: Worksheet, { row, col }: XlsxCellAddress): string | number | null {
   const value = worksheet.getCellAt(row, col);
   try {
     if (value.is_empty) return null;

@@ -42,16 +42,21 @@ pub fn fn_countif(args: &[FormulaValue], ctx: &EvaluationContext) -> FormulaResu
 }
 
 pub fn fn_countifs(args: &[FormulaValue], ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
-    Ok(args.first().map_or(FormulaValue::Error(CellError::Value), |range| {
-        summarise(Summary::Count, range, args, ctx)
-    }))
+    Ok(args
+        .first()
+        .map_or(FormulaValue::Error(CellError::Value), |range| {
+            summarise(Summary::Count, range, args, ctx)
+        }))
 }
 
 pub fn fn_sumifs(args: &[FormulaValue], ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
     Ok(multiple(Summary::Sum, args, ctx))
 }
 
-pub fn fn_averageifs(args: &[FormulaValue], ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
+pub fn fn_averageifs(
+    args: &[FormulaValue],
+    ctx: &EvaluationContext,
+) -> FormulaResult<FormulaValue> {
     Ok(multiple(Summary::Average, args, ctx))
 }
 
@@ -80,7 +85,12 @@ fn multiple(summary: Summary, args: &[FormulaValue], ctx: &EvaluationContext) ->
     }
 }
 
-fn summarise(summary: Summary, values: &FormulaValue, pairs: &[FormulaValue], ctx: &EvaluationContext) -> FormulaValue {
+fn summarise(
+    summary: Summary,
+    values: &FormulaValue,
+    pairs: &[FormulaValue],
+    ctx: &EvaluationContext,
+) -> FormulaValue {
     if pairs.is_empty() || pairs.len() % 2 != 0 {
         return FormulaValue::Error(CellError::Value);
     }
@@ -111,11 +121,20 @@ fn summarise(summary: Summary, values: &FormulaValue, pairs: &[FormulaValue], ct
 
     let mut total = Total::default();
     let mut visit = |row: usize, col: usize| {
-        if !conditions.iter().all(|(range, matcher, _)| matcher.matches(range.at(row, col))) {
+        if !conditions
+            .iter()
+            .all(|(range, matcher, _)| matcher.matches(range.at(row, col)))
+        {
             return;
         }
         // Only a count can see the unwritten tail: its cells hold no numbers.
-        let repeats = |at: usize, stored: usize, len: usize| if at + 1 == stored { len - stored + 1 } else { 1 };
+        let repeats = |at: usize, stored: usize, len: usize| {
+            if at + 1 == stored {
+                len - stored + 1
+            } else {
+                1
+            }
+        };
         total.matches += repeats(row, stored_rows, rows) * repeats(col, stored_cols, cols);
         match values.at(row, col) {
             FormulaValue::Number(number) => total.add(*number),
@@ -148,7 +167,12 @@ fn summarise(summary: Summary, values: &FormulaValue, pairs: &[FormulaValue], ct
 
 /// Where `key` occurs in a referenced range, or `None` if the range has no index.
 /// Blank cells never equal a key, so the unwritten tail holds no matches.
-fn positions(range: &View, key: &MatchKey, value: &FormulaValue, ctx: &EvaluationContext) -> Option<Arc<Vec<u32>>> {
+fn positions(
+    range: &View,
+    key: &MatchKey,
+    value: &FormulaValue,
+    ctx: &EvaluationContext,
+) -> Option<Arc<Vec<u32>>> {
     let cache = ctx.eval_cache?;
     let source = value.source()?;
     let (rows, cols) = range.stored();
@@ -162,12 +186,22 @@ fn positions(range: &View, key: &MatchKey, value: &FormulaValue, ctx: &Evaluatio
             for row in 0..rows {
                 for col in 0..cols {
                     if let Some(key) = MatchKey::of(range.at(row, col)) {
-                        index.entry(key).or_default().push((row * range.cols + col) as u32);
+                        index
+                            .entry(key)
+                            .or_default()
+                            .push((row * range.cols + col) as u32);
                     }
                 }
             }
-            let index = Arc::new(index.into_iter().map(|(key, found)| (key, Arc::new(found))).collect());
-            cache.criteria_indexes.insert(source.clone(), Arc::clone(&index));
+            let index = Arc::new(
+                index
+                    .into_iter()
+                    .map(|(key, found)| (key, Arc::new(found)))
+                    .collect(),
+            );
+            cache
+                .criteria_indexes
+                .insert(source.clone(), Arc::clone(&index));
             index
         }
     };

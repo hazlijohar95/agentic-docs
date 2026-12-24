@@ -38,10 +38,7 @@ fn round_trip(profile: EncryptionProfile) {
     )
     .expect("open_with");
     let sheet = opened.worksheet(0).unwrap();
-    assert_eq!(
-        sheet.get_value("A1").unwrap().as_string().as_deref(),
-        Some("hello")
-    );
+    assert_eq!(sheet.get_value("A1").unwrap().as_string(), Some("hello"));
     assert_eq!(sheet.get_value("B1").unwrap().as_number(), Some(42.0));
     assert_eq!(sheet.get_value("A2").unwrap().as_number(), Some(3.14));
     assert_eq!(sheet.get_value("B2").unwrap().as_bool(), Some(true));
@@ -83,10 +80,7 @@ fn unencrypted_xls_save_round_trips() {
 
     let opened = Workbook::open(temp.path()).expect("open");
     let sheet = opened.worksheet(0).unwrap();
-    assert_eq!(
-        sheet.get_value("A1").unwrap().as_string().as_deref(),
-        Some("hello")
-    );
+    assert_eq!(sheet.get_value("A1").unwrap().as_string(), Some("hello"));
     assert_eq!(sheet.get_value("B1").unwrap().as_number(), Some(42.0));
 }
 

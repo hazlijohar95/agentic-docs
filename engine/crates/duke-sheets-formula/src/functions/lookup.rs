@@ -1,8 +1,8 @@
 //! Lookup functions
 
 use crate::error::FormulaResult;
-use crate::lambda::Lambda;
 use crate::evaluator::{EvaluationContext, FormulaValue};
+use crate::lambda::Lambda;
 use duke_sheets_core::CellError;
 
 pub(crate) fn to_i64_trunc(v: &FormulaValue) -> Option<i64> {
@@ -499,7 +499,8 @@ mod tests {
                 vec![vec![
                     FormulaValue::Number(42.0),
                     FormulaValue::String("x".into())
-                ]].into()
+                ]]
+                .into()
             );
         } else {
             panic!("Expected Array, got {:?}", result);
@@ -568,7 +569,8 @@ mod tests {
                 vec![vec![
                     FormulaValue::Number(99.0),
                     FormulaValue::String("hello".into()),
-                ]].into()
+                ]]
+                .into()
             );
         } else {
             panic!("Expected Array, got {:?}", result);
@@ -707,7 +709,8 @@ mod tests {
                 data: vec![
                     vec![FormulaValue::Number(2.0)],
                     vec![FormulaValue::Number(4.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );
@@ -1013,7 +1016,8 @@ mod tests {
                     vec![n(6.0), n(7.0), n(8.0), n(9.0), n(10.0)],
                     vec![n(11.0), n(12.0), n(13.0), n(14.0), n(15.0)],
                     vec![n(16.0), n(17.0), n(18.0), n(19.0), n(20.0)],
-                ].into(),
+                ]
+                .into(),
                 source: None
             }
         );

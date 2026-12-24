@@ -555,7 +555,7 @@ pub(crate) fn read_worksheet<R: Read>(
                             CfValueType::Min | CfValueType::Max => None,
                             _ => Some(format_cfvo_value(val)),
                         };
-                        cv.push(CfColorValue::new(vt, value, colors[i].clone()));
+                        cv.push(CfColorValue::new(vt, value, colors[i]));
                     }
                     ws.add_conditional_format(
                         base.into_rule(CfRuleType::ColorScale { colors: cv }),
@@ -1145,7 +1145,7 @@ fn parse_page_setup(data: &[u8], ws: &mut Worksheet) {
     if paper_size > 0 && paper_size <= 255 {
         ps.paper_size = paper_size as u8;
     }
-    if scale >= 10 && scale <= 400 {
+    if (10..=400).contains(&scale) {
         ps.scale = scale as u16;
     }
     ps.orientation = if landscape {
@@ -1221,7 +1221,7 @@ fn parse_header_footer(data: &[u8], ws: &mut Worksheet) {
         })
         .collect();
 
-    if let Some(s) = strings.get(0) {
+    if let Some(s) = strings.first() {
         ps.odd_header = s.clone();
     }
     if let Some(s) = strings.get(1) {
@@ -1630,10 +1630,7 @@ fn parse_cf_rule_base(
                     formula1: formula1.unwrap_or_default(),
                     formula2,
                 },
-                2 => match cf_rule_from_template(i_template, i_param, text, formula1) {
-                    Some(rule_type) => rule_type,
-                    None => return None,
-                },
+                2 => cf_rule_from_template(i_template, i_param, text, formula1)?,
                 5 => CfRuleType::Top10 {
                     rank: i_param,
                     percent,

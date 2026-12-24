@@ -46,7 +46,7 @@ fn assert_decrypted_workbook(workbook: &duke_sheets_core::workbook::Workbook) {
     let sheet = workbook.worksheet(0).expect("sheet 0");
     let a1 = sheet.get_value("A1").expect("A1 must exist");
     let b1 = sheet.get_value("B1").expect("B1 must exist");
-    assert_eq!(a1.as_string().as_deref(), Some("hello crypto"), "A1 value");
+    assert_eq!(a1.as_string(), Some("hello crypto"), "A1 value");
     assert_eq!(b1.as_number(), Some(42.0), "B1 value");
 }
 
@@ -67,8 +67,14 @@ fn legacy_rc4_md5_decrypts_with_correct_password() {
     let Some(path) = skip_if_missing("xls_rc4_cryptoapi.xls") else {
         return;
     };
-    let workbook = XlsReader::read_file_with(&path, &XlsReadOptions { password: Some(FIXTURE_PASSWORD.to_string()), ..Default::default() })
-        .expect("decryption with correct password must succeed");
+    let workbook = XlsReader::read_file_with(
+        &path,
+        &XlsReadOptions {
+            password: Some(FIXTURE_PASSWORD.to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("decryption with correct password must succeed");
     assert_decrypted_workbook(&workbook);
 }
 
@@ -77,8 +83,14 @@ fn legacy_rc4_md5_wrong_password_yields_bad_password() {
     let Some(path) = skip_if_missing("xls_rc4_cryptoapi.xls") else {
         return;
     };
-    let err = XlsReader::read_file_with(&path, &XlsReadOptions { password: Some("wrong-password".to_string()), ..Default::default() })
-        .expect_err("must reject wrong password");
+    let err = XlsReader::read_file_with(
+        &path,
+        &XlsReadOptions {
+            password: Some("wrong-password".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect_err("must reject wrong password");
     assert!(
         matches!(err, XlsError::BadPassword),
         "expected BadPassword, got {err:?}"
@@ -102,8 +114,14 @@ fn cryptoapi_sha1_decrypts_with_correct_password() {
     let Some(path) = skip_if_missing("xls_rc4_cryptoapi_excel.xls") else {
         return;
     };
-    let workbook = XlsReader::read_file_with(&path, &XlsReadOptions { password: Some(FIXTURE_PASSWORD.to_string()), ..Default::default() })
-        .expect("decryption with correct password must succeed");
+    let workbook = XlsReader::read_file_with(
+        &path,
+        &XlsReadOptions {
+            password: Some(FIXTURE_PASSWORD.to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("decryption with correct password must succeed");
     assert_decrypted_workbook(&workbook);
 }
 
@@ -112,8 +130,14 @@ fn cryptoapi_sha1_wrong_password_yields_bad_password() {
     let Some(path) = skip_if_missing("xls_rc4_cryptoapi_excel.xls") else {
         return;
     };
-    let err = XlsReader::read_file_with(&path, &XlsReadOptions { password: Some("wrong-password".to_string()), ..Default::default() })
-        .expect_err("must reject wrong password");
+    let err = XlsReader::read_file_with(
+        &path,
+        &XlsReadOptions {
+            password: Some("wrong-password".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect_err("must reject wrong password");
     assert!(
         matches!(err, XlsError::BadPassword),
         "expected BadPassword, got {err:?}"
@@ -125,7 +149,13 @@ fn plain_xls_password_ignored() {
     let Some(path) = skip_if_missing("xls_rc4_cryptoapi.plain.xls") else {
         return;
     };
-    let workbook = XlsReader::read_file_with(&path, &XlsReadOptions { password: Some("anything".to_string()), ..Default::default() })
-        .expect("plain file should open regardless of password arg");
+    let workbook = XlsReader::read_file_with(
+        &path,
+        &XlsReadOptions {
+            password: Some("anything".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("plain file should open regardless of password arg");
     assert!(workbook.sheet_count() >= 1);
 }

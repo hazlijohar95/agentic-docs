@@ -64,7 +64,10 @@ impl<'a> EvaluationContext<'a> {
     fn binding(&self, name: &str) -> Option<&'a Binding> {
         let mut scope = self.scope;
         while let Some(Scope { bindings, outer }) = scope {
-            let found = bindings.iter().rev().find(|b| b.name.eq_ignore_ascii_case(name));
+            let found = bindings
+                .iter()
+                .rev()
+                .find(|b| b.name.eq_ignore_ascii_case(name));
             if found.is_some() {
                 return found;
             }
@@ -88,18 +91,27 @@ impl<'a> EvaluationContext<'a> {
 
     /// The same workbook and cell, without the local names of the calling formula.
     pub(crate) fn without_locals(&self) -> EvaluationContext<'a> {
-        EvaluationContext { scope: None, ..*self }
+        EvaluationContext {
+            scope: None,
+            ..*self
+        }
     }
 }
 
 /// What the registry lists for LET, LAMBDA, MAP and the like. They read names and
 /// formulas, so the evaluator runs them itself; values alone are not enough.
-pub(crate) fn takes_formulas(_args: &[FormulaValue], _ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
+pub(crate) fn takes_formulas(
+    _args: &[FormulaValue],
+    _ctx: &EvaluationContext,
+) -> FormulaResult<FormulaValue> {
     Ok(FormulaValue::Error(CellError::Value))
 }
 
 /// `LET(name, value, ..., result)`: each value may use the names before it.
-pub(crate) fn evaluate_let(args: &[FormulaExpr], ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
+pub(crate) fn evaluate_let(
+    args: &[FormulaExpr],
+    ctx: &EvaluationContext,
+) -> FormulaResult<FormulaValue> {
     match args {
         [result] => evaluate(result, ctx),
         [FormulaExpr::NameRef(name), value, rest @ ..] if !rest.is_empty() => {
@@ -108,7 +120,13 @@ pub(crate) fn evaluate_let(args: &[FormulaExpr], ctx: &EvaluationContext) -> For
                 bindings: &bindings,
                 outer: ctx.scope,
             };
-            evaluate_let(rest, &EvaluationContext { scope: Some(&scope), ..*ctx })
+            evaluate_let(
+                rest,
+                &EvaluationContext {
+                    scope: Some(&scope),
+                    ..*ctx
+                },
+            )
         }
         _ => Ok(FormulaValue::Error(CellError::Value)),
     }
@@ -163,7 +181,11 @@ impl Lambda {
     }
 
     /// Call with values. Too many or too few arguments give `#VALUE!`.
-    pub(crate) fn call(&self, args: Vec<FormulaValue>, ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
+    pub(crate) fn call(
+        &self,
+        args: Vec<FormulaValue>,
+        ctx: &EvaluationContext,
+    ) -> FormulaResult<FormulaValue> {
         let Some(ctx) = ctx.deeper() else {
             return Ok(FormulaValue::Error(CellError::Num));
         };
@@ -173,7 +195,11 @@ impl Lambda {
         };
         match &self.body {
             Body::Formula(body) => {
-                if args.len() > self.params.len() || self.params[args.len()..].iter().any(|param| !param.optional) {
+                if args.len() > self.params.len()
+                    || self.params[args.len()..]
+                        .iter()
+                        .any(|param| !param.optional)
+                {
                     return Ok(FormulaValue::Error(CellError::Value));
                 }
                 let mut args = args.into_iter();
@@ -193,13 +219,24 @@ impl Lambda {
                     bindings: &bindings,
                     outer: Some(&captured),
                 };
-                evaluate(body, &EvaluationContext { scope: Some(&scope), ..ctx })
+                evaluate(
+                    body,
+                    &EvaluationContext {
+                        scope: Some(&scope),
+                        ..ctx
+                    },
+                )
             }
             Body::BuiltIn(name) => {
-                let names: Vec<String> = (0..args.len()).map(|index| format!("\u{1}{index}")).collect();
+                let names: Vec<String> = (0..args.len())
+                    .map(|index| format!("\u{1}{index}"))
+                    .collect();
                 let exprs = names.iter().cloned().map(FormulaExpr::NameRef).collect();
-                let bindings: Vec<Binding> =
-                    names.iter().zip(args).map(|(name, value)| Binding::new(name, value)).collect();
+                let bindings: Vec<Binding> = names
+                    .iter()
+                    .zip(args)
+                    .map(|(name, value)| Binding::new(name, value))
+                    .collect();
                 let scope = Scope {
                     bindings: &bindings,
                     outer: None,
@@ -208,13 +245,23 @@ impl Lambda {
                     name: name.clone(),
                     args: exprs,
                 };
-                evaluate(&call, &EvaluationContext { scope: Some(&scope), ..ctx })
+                evaluate(
+                    &call,
+                    &EvaluationContext {
+                        scope: Some(&scope),
+                        ..ctx
+                    },
+                )
             }
         }
     }
 
     /// Call where the result must be a single value; an array there is `#CALC!`.
-    fn call_for_cell(&self, args: Vec<FormulaValue>, ctx: &EvaluationContext) -> FormulaResult<FormulaValue> {
+    fn call_for_cell(
+        &self,
+        args: Vec<FormulaValue>,
+        ctx: &EvaluationContext,
+    ) -> FormulaResult<FormulaValue> {
         let result = self.call(args, ctx)?;
         let view = View::new(&result);
         Ok(match (&result, view.dims()) {
@@ -265,7 +312,12 @@ pub(crate) fn evaluate_with_lambda(
 
     let (rows, cols) = match name {
         "MAKEARRAY" => {
-            let size = |view: &View| view.at(0, 0).as_number().filter(|n| *n >= 1.0).map(|n| n as usize);
+            let size = |view: &View| {
+                view.at(0, 0)
+                    .as_number()
+                    .filter(|n| *n >= 1.0)
+                    .map(|n| n as usize)
+            };
             match (size(&views[0]), size(&views[1])) {
                 (Some(rows), Some(cols)) if rows.saturating_mul(cols) <= 1_048_576 => (rows, cols),
                 (Some(_), Some(_)) => return Ok(FormulaValue::Error(CellError::Num)),
@@ -294,7 +346,8 @@ pub(crate) fn evaluate_with_lambda(
                     let index = |n: usize| FormulaValue::Number((n + 1) as f64);
                     lambda.call_for_cell(vec![index(row), index(col)], ctx)?
                 }
-                "MAP" => lambda.call_for_cell(views.iter().map(|view| cell(view, row, col)).collect(), ctx)?,
+                "MAP" => lambda
+                    .call_for_cell(views.iter().map(|view| cell(view, row, col)).collect(), ctx)?,
                 "REDUCE" => {
                     total = lambda.call(vec![total, cell(&views[1], row, col)], ctx)?;
                     continue;
@@ -304,11 +357,15 @@ pub(crate) fn evaluate_with_lambda(
                     total.clone()
                 }
                 "BYROW" => {
-                    let line = (0..views[0].cols).map(|col| cell(&views[0], row, col)).collect();
+                    let line = (0..views[0].cols)
+                        .map(|col| cell(&views[0], row, col))
+                        .collect();
                     lambda.call_for_cell(vec![array(vec![line])], ctx)?
                 }
                 _ => {
-                    let line = (0..views[0].rows).map(|row| vec![cell(&views[0], row, col)]).collect();
+                    let line = (0..views[0].rows)
+                        .map(|row| vec![cell(&views[0], row, col)])
+                        .collect();
                     lambda.call_for_cell(vec![array(line)], ctx)?
                 }
             });
@@ -340,36 +397,72 @@ mod tests {
     #[test]
     fn names_reach_their_own_formula_only() {
         assert_eq!(eval("=LET(x,5,SUM(x,1))"), FormulaValue::Number(6.0));
-        assert_eq!(eval("=LET(x,1,y,x+1,LET(x,10,x+y))"), FormulaValue::Number(12.0));
+        assert_eq!(
+            eval("=LET(x,1,y,x+1,LET(x,10,x+y))"),
+            FormulaValue::Number(12.0)
+        );
         assert_eq!(eval("=LET(x,1,2)+x"), FormulaValue::Error(CellError::Name));
-        assert_eq!(eval("=LET(\"x\",5,6)"), FormulaValue::Error(CellError::Value));
+        assert_eq!(
+            eval("=LET(\"x\",5,6)"),
+            FormulaValue::Error(CellError::Value)
+        );
     }
 
     #[test]
     fn a_lambda_keeps_the_names_it_was_written_with() {
-        assert_eq!(eval("=LET(rate,2,f,LAMBDA(x,x*rate),rate,100,f(3))"), FormulaValue::Number(6.0));
-        assert_eq!(eval("=LAMBDA(x,LAMBDA(y,x-y))(10)(4)"), FormulaValue::Number(6.0));
+        assert_eq!(
+            eval("=LET(rate,2,f,LAMBDA(x,x*rate),rate,100,f(3))"),
+            FormulaValue::Number(6.0)
+        );
+        assert_eq!(
+            eval("=LAMBDA(x,LAMBDA(y,x-y))(10)(4)"),
+            FormulaValue::Number(6.0)
+        );
     }
 
     #[test]
     fn missing_and_extra_arguments() {
-        assert_eq!(eval("=LAMBDA(x,y,x+y)(1)"), FormulaValue::Error(CellError::Value));
-        assert_eq!(eval("=LAMBDA(x,x)(1,2)"), FormulaValue::Error(CellError::Value));
-        assert_eq!(eval("=LAMBDA(x,[y],IF(ISOMITTED(y),x,y))(7)"), FormulaValue::Number(7.0));
+        assert_eq!(
+            eval("=LAMBDA(x,y,x+y)(1)"),
+            FormulaValue::Error(CellError::Value)
+        );
+        assert_eq!(
+            eval("=LAMBDA(x,x)(1,2)"),
+            FormulaValue::Error(CellError::Value)
+        );
+        assert_eq!(
+            eval("=LAMBDA(x,[y],IF(ISOMITTED(y),x,y))(7)"),
+            FormulaValue::Number(7.0)
+        );
     }
 
     #[test]
     fn endless_recursion_ends_in_an_error() {
         // A function that calls itself without a stopping condition.
-        assert_eq!(eval("=LET(f,LAMBDA(f,f(f)),f(f))"), FormulaValue::Error(CellError::Num));
+        assert_eq!(
+            eval("=LET(f,LAMBDA(f,f(f)),f(f))"),
+            FormulaValue::Error(CellError::Num)
+        );
     }
 
     #[test]
     fn array_helpers() {
-        assert_eq!(eval("=SUM(MAP({1,2,3},LAMBDA(x,x^2)))"), FormulaValue::Number(14.0));
-        assert_eq!(eval("=REDUCE(0,{1,2,3},LAMBDA(a,b,a+b))"), FormulaValue::Number(6.0));
-        assert_eq!(eval("=SUM(BYROW({1,2;3,4},SUM))"), FormulaValue::Number(10.0));
-        assert_eq!(eval("=SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c)))"), FormulaValue::Number(18.0));
+        assert_eq!(
+            eval("=SUM(MAP({1,2,3},LAMBDA(x,x^2)))"),
+            FormulaValue::Number(14.0)
+        );
+        assert_eq!(
+            eval("=REDUCE(0,{1,2,3},LAMBDA(a,b,a+b))"),
+            FormulaValue::Number(6.0)
+        );
+        assert_eq!(
+            eval("=SUM(BYROW({1,2;3,4},SUM))"),
+            FormulaValue::Number(10.0)
+        );
+        assert_eq!(
+            eval("=SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c)))"),
+            FormulaValue::Number(18.0)
+        );
         // One cell has room for one value.
         assert_eq!(
             View::new(&eval("=BYROW({1,2;3,4},LAMBDA(r,r))")).at(0, 0),

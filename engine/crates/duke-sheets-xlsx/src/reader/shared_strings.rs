@@ -8,8 +8,8 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
 use super::conditional_format::parse_color_element;
-use crate::text;
 use crate::error::{XlsxError, XlsxResult};
+use crate::text;
 
 /// Entry in the shared string table - either plain text or rich text with runs.
 #[derive(Debug, Clone)]

@@ -626,7 +626,10 @@ fn collect_xlfn_names(workbook: &Workbook) -> HashMap<String, u32> {
 fn collect_xlfn_from_expr(expr: &FormulaExpr, names: &mut BTreeSet<String>) {
     expr.any(&mut |part| {
         if let FormulaExpr::Function { name, .. } = part {
-            let name = name.strip_prefix("_xlfn.").or_else(|| name.strip_prefix("_XLFN.")).unwrap_or(name);
+            let name = name
+                .strip_prefix("_xlfn.")
+                .or_else(|| name.strip_prefix("_XLFN."))
+                .unwrap_or(name);
             if function_index(name).is_none() {
                 names.insert(name.to_ascii_uppercase());
             }
@@ -658,7 +661,9 @@ fn collect_external_addin_names(workbook: &Workbook) -> Vec<String> {
 fn collect_external_addin_names_expr(expr: &FormulaExpr, names: &mut BTreeMap<String, String>) {
     expr.any(&mut |part| {
         if let FormulaExpr::ExternalFunction { name, .. } = part {
-            names.entry(name.to_ascii_uppercase()).or_insert_with(|| name.clone());
+            names
+                .entry(name.to_ascii_uppercase())
+                .or_insert_with(|| name.clone());
         }
         false
     });

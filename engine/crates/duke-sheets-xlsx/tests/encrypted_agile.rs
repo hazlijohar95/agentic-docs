@@ -43,7 +43,7 @@ fn assert_decrypted_workbook(workbook: &duke_sheets_core::workbook::Workbook) {
     let sheet = workbook.worksheet(0).expect("sheet 0");
     let a1 = sheet.get_value("A1").expect("A1 must exist");
     let b1 = sheet.get_value("B1").expect("B1 must exist");
-    assert_eq!(a1.as_string().as_deref(), Some("hello crypto"), "A1 value");
+    assert_eq!(a1.as_string(), Some("hello crypto"), "A1 value");
     assert_eq!(b1.as_number(), Some(42.0), "B1 value");
 }
 
@@ -66,8 +66,14 @@ fn agile_xlsx_decrypts_with_correct_password() {
     let Some(path) = skip_if_missing("agile_aes256.xlsx") else {
         return;
     };
-    let workbook = XlsxReader::read_file_with(&path, &XlsxReadOptions { password: Some(FIXTURE_PASSWORD.to_string()), ..Default::default() })
-        .expect("decryption with correct password must succeed");
+    let workbook = XlsxReader::read_file_with(
+        &path,
+        &XlsxReadOptions {
+            password: Some(FIXTURE_PASSWORD.to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("decryption with correct password must succeed");
     assert_decrypted_workbook(&workbook);
 }
 
@@ -76,8 +82,14 @@ fn agile_xlsx_wrong_password_yields_bad_password() {
     let Some(path) = skip_if_missing("agile_aes256.xlsx") else {
         return;
     };
-    let err = XlsxReader::read_file_with(&path, &XlsxReadOptions { password: Some("wrong-password".to_string()), ..Default::default() })
-        .expect_err("must reject wrong password");
+    let err = XlsxReader::read_file_with(
+        &path,
+        &XlsxReadOptions {
+            password: Some("wrong-password".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect_err("must reject wrong password");
     assert!(
         matches!(err, XlsxError::BadPassword),
         "expected BadPassword, got {err:?}"
@@ -103,8 +115,14 @@ fn excel_agile_xlsx_decrypts_with_correct_password() {
     let Some(path) = skip_if_missing("xlsx_agile_excel.xlsx") else {
         return;
     };
-    let workbook = XlsxReader::read_file_with(&path, &XlsxReadOptions { password: Some(FIXTURE_PASSWORD.to_string()), ..Default::default() })
-        .expect("Agile decryption with correct password must succeed");
+    let workbook = XlsxReader::read_file_with(
+        &path,
+        &XlsxReadOptions {
+            password: Some(FIXTURE_PASSWORD.to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("Agile decryption with correct password must succeed");
     assert_decrypted_workbook(&workbook);
 }
 
@@ -113,8 +131,14 @@ fn excel_agile_xlsx_wrong_password_yields_bad_password() {
     let Some(path) = skip_if_missing("xlsx_agile_excel.xlsx") else {
         return;
     };
-    let err = XlsxReader::read_file_with(&path, &XlsxReadOptions { password: Some("wrong-password".to_string()), ..Default::default() })
-        .expect_err("must reject wrong password");
+    let err = XlsxReader::read_file_with(
+        &path,
+        &XlsxReadOptions {
+            password: Some("wrong-password".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect_err("must reject wrong password");
     assert!(
         matches!(err, XlsxError::BadPassword),
         "expected BadPassword, got {err:?}"
@@ -127,8 +151,14 @@ fn velvet_sweatshop_auto_decrypts_when_enabled() {
         return;
     };
     let bytes = std::fs::read(&path).expect("read");
-    let workbook = XlsxReader::read_bytes_with(&bytes, &XlsxReadOptions { try_velvet_sweatshop: true, ..Default::default() })
-        .expect("VelvetSweatshop sentinel must auto-decrypt");
+    let workbook = XlsxReader::read_bytes_with(
+        &bytes,
+        &XlsxReadOptions {
+            try_velvet_sweatshop: true,
+            ..Default::default()
+        },
+    )
+    .expect("VelvetSweatshop sentinel must auto-decrypt");
     assert_decrypted_workbook(&workbook);
 }
 
@@ -152,8 +182,14 @@ fn velvet_sweatshop_doesnt_swallow_real_password_files() {
         return;
     };
     let bytes = std::fs::read(&path).expect("read");
-    let err = XlsxReader::read_bytes_with(&bytes, &XlsxReadOptions { try_velvet_sweatshop: true, ..Default::default() })
-        .expect_err("real password file must still error when sentinel doesn't match");
+    let err = XlsxReader::read_bytes_with(
+        &bytes,
+        &XlsxReadOptions {
+            try_velvet_sweatshop: true,
+            ..Default::default()
+        },
+    )
+    .expect_err("real password file must still error when sentinel doesn't match");
     assert!(
         matches!(err, XlsxError::Encrypted(_)),
         "expected Encrypted (not BadPassword), got {err:?}"
@@ -165,7 +201,13 @@ fn plain_xlsx_password_ignored() {
     let Some(path) = skip_if_missing("agile_aes256.plain.xlsx") else {
         return;
     };
-    let workbook = XlsxReader::read_file_with(&path, &XlsxReadOptions { password: Some("anything".to_string()), ..Default::default() })
-        .expect("plain XLSX should open regardless of password arg");
+    let workbook = XlsxReader::read_file_with(
+        &path,
+        &XlsxReadOptions {
+            password: Some("anything".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("plain XLSX should open regardless of password arg");
     assert!(workbook.sheet_count() >= 1);
 }

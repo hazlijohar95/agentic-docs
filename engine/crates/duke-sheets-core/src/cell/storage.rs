@@ -186,7 +186,9 @@ impl CellStorage {
     pub(crate) fn restore_snapshot_state(&mut self) {
         self.style_pool.restore_index();
         for cell in self.cells.values_mut() {
-            if let CellValue::String(text) = &cell.value { cell.value = CellValue::String(self.string_pool.intern(text.as_str())); }
+            if let CellValue::String(text) = &cell.value {
+                cell.value = CellValue::String(self.string_pool.intern(text.as_str()));
+            }
         }
     }
 

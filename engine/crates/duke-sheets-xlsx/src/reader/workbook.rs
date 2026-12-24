@@ -219,13 +219,10 @@ fn parse_sheet_element(
 
 fn parse_workbook_pr(e: &quick_xml::events::BytesStart<'_>, date_1904: &mut bool) {
     for attr in e.attributes().flatten() {
-        match attr.key.local_name().as_ref() {
-            b"date1904" => {
-                if let Ok(val) = attr.unescape_value() {
-                    *date_1904 = val.as_ref() == "1" || val.eq_ignore_ascii_case("true");
-                }
+        if attr.key.local_name().as_ref() == b"date1904" {
+            if let Ok(val) = attr.unescape_value() {
+                *date_1904 = val.as_ref() == "1" || val.eq_ignore_ascii_case("true");
             }
-            _ => {}
         }
     }
 }

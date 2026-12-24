@@ -4,9 +4,9 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use crate::array::View;
-use crate::functions::criteria::Pattern;
 use crate::eval_cache::{LookupIndex, LookupSourceKey};
 use crate::evaluator::{EvaluationContext, FormulaValue, RangeSource};
+use crate::functions::criteria::Pattern;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -49,7 +49,11 @@ pub(crate) fn sort_order(a: &FormulaValue, b: &FormulaValue, descending: bool) -
         (FormulaValue::Number(a), FormulaValue::Number(b)) => a.total_cmp(b),
         _ => compare(a, b).unwrap_or(Ordering::Equal),
     });
-    if descending { order.reverse() } else { order }
+    if descending {
+        order.reverse()
+    } else {
+        order
+    }
 }
 
 /// Case-insensitive comparison that copies text only when it isn't ASCII.
@@ -62,10 +66,25 @@ pub(crate) fn compare_text(a: &str, b: &str) -> Ordering {
 }
 
 /// Position of `wanted` in `values`, a single row or column.
-pub(crate) fn find(wanted: &FormulaValue, values: &View, mode: Mode, last_first: bool) -> Option<usize> {
+pub(crate) fn find(
+    wanted: &FormulaValue,
+    values: &View,
+    mode: Mode,
+    last_first: bool,
+) -> Option<usize> {
     let vertical = values.cols == 1;
-    let len = if vertical { values.stored().0 } else { values.stored().1 };
-    let at = |index: usize| if vertical { values.at(index, 0) } else { values.at(0, index) };
+    let len = if vertical {
+        values.stored().0
+    } else {
+        values.stored().1
+    };
+    let at = |index: usize| {
+        if vertical {
+            values.at(index, 0)
+        } else {
+            values.at(0, index)
+        }
+    };
     let scan = |test: &dyn Fn(&FormulaValue) -> bool| {
         if last_first {
             (0..len).rev().find(|&index| test(at(index)))
@@ -74,7 +93,11 @@ pub(crate) fn find(wanted: &FormulaValue, values: &View, mode: Mode, last_first:
         }
     };
     let blank_as_zero = FormulaValue::Number(0.0);
-    let wanted = if matches!(wanted, FormulaValue::Empty) { &blank_as_zero } else { wanted };
+    let wanted = if matches!(wanted, FormulaValue::Empty) {
+        &blank_as_zero
+    } else {
+        wanted
+    };
     let exact = |value: &FormulaValue| compare(value, wanted) == Some(Ordering::Equal);
     let nearest = |side: Ordering| {
         let mut best: Option<usize> = None;
@@ -137,10 +160,18 @@ fn last_not_above<'a>(
 
 /// Position of an exact match in a referenced row or column. The first search builds
 /// a hash index that later formulas in the same calculation reuse.
-pub(crate) fn find_in_reference(wanted: &FormulaValue, source: &RangeSource, ctx: &EvaluationContext) -> Option<usize> {
+pub(crate) fn find_in_reference(
+    wanted: &FormulaValue,
+    source: &RangeSource,
+    ctx: &EvaluationContext,
+) -> Option<usize> {
     let sheet = ctx.workbook?.worksheet(source.sheet)?;
     let zero = FormulaValue::Number(0.0);
-    let wanted = if matches!(wanted, FormulaValue::Empty) { &zero } else { wanted };
+    let wanted = if matches!(wanted, FormulaValue::Empty) {
+        &zero
+    } else {
+        wanted
+    };
     let (rows, cols) = sheet.value_extent();
     let (key, len) = if source.start_col == source.end_col {
         let key = LookupSourceKey::Column {
@@ -149,7 +180,12 @@ pub(crate) fn find_in_reference(wanted: &FormulaValue, source: &RangeSource, ctx
             row_end: source.end_row,
             col: source.start_col,
         };
-        (key, (source.end_row + 1).min(rows).saturating_sub(source.start_row))
+        (
+            key,
+            (source.end_row + 1)
+                .min(rows)
+                .saturating_sub(source.start_row),
+        )
     } else {
         let key = LookupSourceKey::Row {
             sheet: source.sheet,
@@ -157,7 +193,14 @@ pub(crate) fn find_in_reference(wanted: &FormulaValue, source: &RangeSource, ctx
             col_start: source.start_col,
             col_end: source.end_col,
         };
-        (key, u32::from((source.end_col + 1).min(cols).saturating_sub(source.start_col)))
+        (
+            key,
+            u32::from(
+                (source.end_col + 1)
+                    .min(cols)
+                    .saturating_sub(source.start_col),
+            ),
+        )
     };
     let vertical = matches!(key, LookupSourceKey::Column { .. });
     let values = (0..len).map(|offset| {
@@ -198,8 +241,24 @@ mod tests {
 
     #[test]
     fn sorted_search_skips_blanks_and_returns_the_last_equal_value() {
-        let values = column(&[Some(1.0), None, Some(3.0), Some(3.0), None, Some(7.0), None, None]);
-        let find = |wanted: f64| find(&FormulaValue::Number(wanted), &View::new(&values), Mode::Ascending, false);
+        let values = column(&[
+            Some(1.0),
+            None,
+            Some(3.0),
+            Some(3.0),
+            None,
+            Some(7.0),
+            None,
+            None,
+        ]);
+        let find = |wanted: f64| {
+            find(
+                &FormulaValue::Number(wanted),
+                &View::new(&values),
+                Mode::Ascending,
+                false,
+            )
+        };
         assert_eq!(find(0.5), None);
         assert_eq!(find(1.0), Some(0));
         assert_eq!(find(2.0), Some(0));

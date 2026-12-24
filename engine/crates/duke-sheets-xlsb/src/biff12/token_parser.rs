@@ -663,7 +663,7 @@ mod tests {
     fn test_parse_str_wide() {
         let mut data = vec![0x17];
         data.extend_from_slice(&3u16.to_le_bytes()); // 3 chars (u16)
-        for &ch in &[b'A', b'B', b'C'] {
+        for &ch in b"ABC" {
             data.push(ch);
             data.push(0x00);
         }
@@ -933,6 +933,11 @@ mod tests {
         let mut data = vec![0x43u8]; // PtgName V-class
         data.extend_from_slice(&0x0001_2345u32.to_le_bytes());
         let tokens = parse_tokens_with_extra(&data, &[]);
-        assert_eq!(tokens, vec![ParsedToken::Name { name_idx: 0x0001_2345 }]);
+        assert_eq!(
+            tokens,
+            vec![ParsedToken::Name {
+                name_idx: 0x0001_2345
+            }]
+        );
     }
 }

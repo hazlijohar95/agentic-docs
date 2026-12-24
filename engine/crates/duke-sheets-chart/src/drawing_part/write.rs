@@ -13,8 +13,8 @@ use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::Writer;
 
 use crate::{
-    marker_position_emu, CellMarker, ChildTransform, DrawingAnchor,
-    DrawingMetrics, EditAs, EmbeddedImage, GroupTransform,
+    marker_position_emu, CellMarker, ChildTransform, DrawingAnchor, DrawingMetrics, EditAs,
+    EmbeddedImage, GroupTransform,
 };
 
 use super::{
@@ -176,8 +176,7 @@ pub fn plan_drawing_rels(
             PartKind::Raw { bytes, rels } => {
                 for rel in rels {
                     if taken_ids.insert(rel.id.to_string()) {
-                        if let Some(num) = rel.id.strip_prefix("rId").and_then(|n| n.parse().ok())
-                        {
+                        if let Some(num) = rel.id.strip_prefix("rId").and_then(|n| n.parse().ok()) {
                             taken_nums.insert(num);
                         }
                     }
@@ -249,7 +248,11 @@ pub fn plan_drawing_rels(
     ) {
         let mut remap = Vec::new();
         for rel in rels {
-            let payload = (rel.rel_type.to_string(), rel.target.to_string(), rel.external);
+            let payload = (
+                rel.rel_type.to_string(),
+                rel.target.to_string(),
+                rel.external,
+            );
             match seen_raw.get(rel.id) {
                 Some(existing) if *existing == payload => {}
                 Some(_) => {
@@ -524,13 +527,7 @@ pub fn write_drawing_part_with_metrics(
                 ctx.control_ordinal += 1;
                 let cnv_id = ctx.next_cnv_id();
                 write_control_twin_anchor(
-                    &mut w,
-                    object,
-                    name,
-                    shape_id,
-                    cnv_id,
-                    twin_style,
-                    metrics,
+                    &mut w, object, name, shape_id, cnv_id, twin_style, metrics,
                 )?;
             }
             PartKind::Raw { bytes, .. } => {
@@ -949,7 +946,7 @@ fn validate_raw_text_body(raw: &[u8]) -> WriteResult<()> {
 }
 
 fn write_raw_shape_fragments(w: &mut XmlWriter, raw: &[u8], names: &[&str]) -> WriteResult<()> {
-    write_selected_raw_fragments(w, raw, |name| names.iter().any(|value| *value == name))
+    write_selected_raw_fragments(w, raw, |name| names.contains(&name))
 }
 
 fn write_remaining_raw_shape_fragments(w: &mut XmlWriter, raw: &[u8]) -> WriteResult<()> {
@@ -1999,6 +1996,34 @@ fn write_cell_marker(w: &mut XmlWriter, marker: &CellMarker) -> WriteResult<()> 
     Ok(())
 }
 
+/// Serialize a relationships part from planned rels.
+pub fn write_rels_part(rels: &[PlannedRel]) -> WriteResult<Vec<u8>> {
+    let mut w = Writer::new(Cursor::new(Vec::new()));
+    w.write_event(Event::Decl(BytesDecl::new(
+        "1.0",
+        Some("UTF-8"),
+        Some("yes"),
+    )))?;
+    let mut tag = BytesStart::new("Relationships");
+    tag.push_attribute(("xmlns", NS_RELATIONSHIPS));
+    w.write_event(Event::Start(tag))?;
+
+    for rel in rels {
+        let mut el = w
+            .create_element("Relationship")
+            .with_attribute(("Id", rel.id.as_str()))
+            .with_attribute(("Type", rel.rel_type.as_str()))
+            .with_attribute(("Target", rel.target.as_str()));
+        if rel.external {
+            el = el.with_attribute(("TargetMode", "External"));
+        }
+        el.write_empty()?;
+    }
+
+    w.write_event(Event::End(BytesEnd::new("Relationships")))?;
+    Ok(w.into_inner().into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2028,8 +2053,14 @@ mod tests {
         let bytes: &[u8] = br#"<xdr:cxnSp><xdr:cNvPr id="9" name="c"><a:hlinkClick r:id="rId1"/></xdr:cNvPr><a:t>see "rId1" and 'rId1' in the docs</a:t><a:foo bar='rId1'/></xdr:cxnSp>"#;
         let rewritten = rewrite_rel_ids(bytes, &[("rId1".to_string(), "rId9".to_string())]);
         let text = std::str::from_utf8(&rewritten).unwrap();
-        assert!(text.contains(r#"r:id="rId9""#), "attribute rewritten: {text}");
-        assert!(text.contains("bar='rId9'"), "single-quoted attribute rewritten: {text}");
+        assert!(
+            text.contains(r#"r:id="rId9""#),
+            "attribute rewritten: {text}"
+        );
+        assert!(
+            text.contains("bar='rId9'"),
+            "single-quoted attribute rewritten: {text}"
+        );
         assert!(
             text.contains(r#"see "rId1" and 'rId1' in the docs"#),
             "text node untouched: {text}"
@@ -2091,32 +2122,4 @@ mod tests {
             "no generated rel claims the reserved id"
         );
     }
-}
-
-/// Serialize a relationships part from planned rels.
-pub fn write_rels_part(rels: &[PlannedRel]) -> WriteResult<Vec<u8>> {
-    let mut w = Writer::new(Cursor::new(Vec::new()));
-    w.write_event(Event::Decl(BytesDecl::new(
-        "1.0",
-        Some("UTF-8"),
-        Some("yes"),
-    )))?;
-    let mut tag = BytesStart::new("Relationships");
-    tag.push_attribute(("xmlns", NS_RELATIONSHIPS));
-    w.write_event(Event::Start(tag))?;
-
-    for rel in rels {
-        let mut el = w
-            .create_element("Relationship")
-            .with_attribute(("Id", rel.id.as_str()))
-            .with_attribute(("Type", rel.rel_type.as_str()))
-            .with_attribute(("Target", rel.target.as_str()));
-        if rel.external {
-            el = el.with_attribute(("TargetMode", "External"));
-        }
-        el.write_empty()?;
-    }
-
-    w.write_event(Event::End(BytesEnd::new("Relationships")))?;
-    Ok(w.into_inner().into_inner())
 }

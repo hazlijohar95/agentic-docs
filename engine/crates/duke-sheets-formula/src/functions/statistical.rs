@@ -1,10 +1,9 @@
 //! Statistical functions
 
-use crate::error::FormulaResult;
 use crate::array::View;
+use crate::error::FormulaResult;
 use crate::evaluator::{EvaluationContext, FormulaValue};
 use duke_sheets_core::CellError;
-
 
 /// COUNTA(value1, [value2], ...) - Counts the number of non-empty cells
 /// Unlike COUNT which only counts numbers, COUNTA counts any non-blank cell
@@ -35,7 +34,8 @@ pub fn fn_countblank(
         let (rows, cols) = view.dims();
         let (stored_rows, stored_cols) = view.stored();
         // The last stored row stands for every row after it, and so does the last column.
-        let repeats = |at: usize, stored: usize, len: usize| if at + 1 == stored { len - at } else { 1 };
+        let repeats =
+            |at: usize, stored: usize, len: usize| if at + 1 == stored { len - at } else { 1 };
         for row in 0..stored_rows {
             for col in 0..stored_cols {
                 let blank = match view.at(row, col) {
@@ -3906,7 +3906,8 @@ mod tests {
                     FormulaValue::Number(10.0),
                     FormulaValue::Number(20.0),
                     FormulaValue::Number(30.0),
-                ]].into(),
+                ]]
+                .into(),
                 source: None,
             };
             let expected = FormulaValue::Array {
@@ -3914,7 +3915,8 @@ mod tests {
                     FormulaValue::Number(12.0),
                     FormulaValue::Number(18.0),
                     FormulaValue::Number(30.0),
-                ]].into(),
+                ]]
+                .into(),
                 source: None,
             };
             let v = fn_chisq_test(&[actual, expected], &c).unwrap();
@@ -3923,7 +3925,8 @@ mod tests {
             let e = fn_chisq_test(
                 &[
                     FormulaValue::Array {
-                        data: vec![vec![FormulaValue::Number(1.0), FormulaValue::Number(2.0)]].into(),
+                        data: vec![vec![FormulaValue::Number(1.0), FormulaValue::Number(2.0)]]
+                            .into(),
                         source: None,
                     },
                     FormulaValue::Array {
@@ -4047,7 +4050,8 @@ mod tests {
                     FormulaValue::Number(3.0),
                     FormulaValue::Number(4.0),
                     FormulaValue::Number(5.0),
-                ]].into(),
+                ]]
+                .into(),
                 source: None,
             };
             let b = FormulaValue::Array {
@@ -4057,7 +4061,8 @@ mod tests {
                     FormulaValue::Number(3.2),
                     FormulaValue::Number(3.8),
                     FormulaValue::Number(5.1),
-                ]].into(),
+                ]]
+                .into(),
                 source: None,
             };
             let v = fn_t_test(
@@ -4234,7 +4239,8 @@ mod tests {
                     FormulaValue::Number(10.0),
                     FormulaValue::Number(11.0),
                     FormulaValue::Number(12.0),
-                ]].into(),
+                ]]
+                .into(),
                 source: None,
             };
             let b = FormulaValue::Array {
@@ -4244,7 +4250,8 @@ mod tests {
                     FormulaValue::Number(3.0),
                     FormulaValue::Number(4.0),
                     FormulaValue::Number(5.0),
-                ]].into(),
+                ]]
+                .into(),
                 source: None,
             };
             let v = fn_f_test(&[a, b], &c).unwrap();

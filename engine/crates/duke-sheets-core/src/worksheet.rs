@@ -119,10 +119,10 @@ impl Clone for Worksheet {
             selections: self.selections.clone(),
             protection: self.protection.clone(),
             protected_ranges: self.protected_ranges.clone(),
-            freeze_panes: self.freeze_panes.clone(),
+            freeze_panes: self.freeze_panes,
             split_panes: self.split_panes.clone(),
             page_setup: self.page_setup.clone(),
-            tab_color: self.tab_color.clone(),
+            tab_color: self.tab_color,
             hyperlinks: self.hyperlinks.clone(),
             data_validations: self.data_validations.clone(),
             conditional_formats: self.conditional_formats.clone(),
@@ -1198,7 +1198,8 @@ impl Worksheet {
                 }
             }
         }
-        self.drawings.push(DrawingObject::comment(row, col, comment));
+        self.drawings
+            .push(DrawingObject::comment(row, col, comment));
         Ok(())
     }
 
@@ -1274,10 +1275,12 @@ impl Worksheet {
     /// Iterate over all comments in drawing-list (z) order:
     /// ((row, col), comment)
     pub fn comments(&self) -> impl Iterator<Item = ((u32, u16), &CellComment)> {
-        self.drawings.iter().filter_map(|object| match &object.kind {
-            DrawingKind::Comment { row, col, comment } => Some(((*row, *col), comment)),
-            _ => None,
-        })
+        self.drawings
+            .iter()
+            .filter_map(|object| match &object.kind {
+                DrawingKind::Comment { row, col, comment } => Some(((*row, *col), comment)),
+                _ => None,
+            })
     }
 
     /// Iterate over all comments with their drawing-list positions
@@ -1304,7 +1307,7 @@ impl Worksheet {
     pub fn comment_authors(&self) -> Vec<String> {
         let mut authors: Vec<String> = Vec::new();
         for (_, comment) in self.comments() {
-            if !authors.iter().any(|a| *a == comment.author) {
+            if !authors.contains(&comment.author) {
                 authors.push(comment.author.clone());
             }
         }
@@ -1763,7 +1766,11 @@ impl Worksheet {
 
     /// Validate and add a form control at the given anchor. Returns
     /// the drawing index.
-    pub fn add_form_control(&mut self, control: FormControl, anchor: DrawingAnchor) -> Result<usize> {
+    pub fn add_form_control(
+        &mut self,
+        control: FormControl,
+        anchor: DrawingAnchor,
+    ) -> Result<usize> {
         self.add_drawing(DrawingObject::form_control(control).with_anchor(anchor))
     }
 
@@ -1885,7 +1892,10 @@ impl Worksheet {
             .position(|placed| placed.path == path)
             .ok_or_else(|| Error::other(format!("no form control at drawing path {path:?}")))?;
 
-        let is_checkbox = matches!(placed[target].payload.kind, FormControlKind::Checkbox { .. });
+        let is_checkbox = matches!(
+            placed[target].payload.kind,
+            FormControlKind::Checkbox { .. }
+        );
         let is_option = matches!(
             placed[target].payload.kind,
             FormControlKind::OptionButton { .. }
@@ -1911,25 +1921,24 @@ impl Worksheet {
             .iter()
             .map(|&index| placed[index].path.clone())
             .collect();
-        let updates: Vec<(DrawingPath, CheckState)> = if is_option
-            && new_state == CheckState::Checked
-        {
-            group
-                .iter()
-                .map(|&index| {
-                    (
-                        placed[index].path.clone(),
-                        if index == target {
-                            CheckState::Checked
-                        } else {
-                            CheckState::Unchecked
-                        },
-                    )
-                })
-                .collect()
-        } else {
-            vec![(path.to_vec(), new_state)]
-        };
+        let updates: Vec<(DrawingPath, CheckState)> =
+            if is_option && new_state == CheckState::Checked {
+                group
+                    .iter()
+                    .map(|&index| {
+                        (
+                            placed[index].path.clone(),
+                            if index == target {
+                                CheckState::Checked
+                            } else {
+                                CheckState::Unchecked
+                            },
+                        )
+                    })
+                    .collect()
+            } else {
+                vec![(path.to_vec(), new_state)]
+            };
         drop(placed);
 
         let mut changed = 0;
@@ -2066,8 +2075,13 @@ impl Worksheet {
     /// Turn the values a file stores around an array formula back into its result.
     pub fn restore_spill(&mut self, anchor: CellAddress, rows: u32, cols: u16) {
         let cells = |row: u32| (0..cols).map(move |col| (anchor.row + row, anchor.col + col));
-        let values: Vec<Vec<CellValue>> =
-            (0..rows).map(|row| cells(row).map(|(row, col)| self.get_value_at(row, col)).collect()).collect();
+        let values: Vec<Vec<CellValue>> = (0..rows)
+            .map(|row| {
+                cells(row)
+                    .map(|(row, col)| self.get_value_at(row, col))
+                    .collect()
+            })
+            .collect();
         for (row, col) in (0..rows).flat_map(cells).skip(1) {
             let _ = self.set_cell_value_at(row, col, CellValue::Empty);
         }
@@ -2309,7 +2323,10 @@ impl Worksheet {
                     offset_row: row_offset,
                     offset_col: col_offset as u16,
                 };
-                let style = self.cells.get(target_row, target_col).map_or(0, |cell| cell.style_index);
+                let style = self
+                    .cells
+                    .get(target_row, target_col)
+                    .map_or(0, |cell| cell.style_index);
                 self.cells.set(
                     target_row,
                     target_col,
@@ -2689,7 +2706,8 @@ mod tests {
                 },
                 edit_as: None,
             },
-        ).unwrap();
+        )
+        .unwrap();
         ws.add_drawing(DrawingObject::group(Group {
             transform: GroupTransform {
                 x_emu: 100_000,
@@ -2714,7 +2732,8 @@ mod tests {
                 },
                 kind: DrawingKind::FormControl(checkbox()),
             }],
-        })).unwrap();
+        }))
+        .unwrap();
 
         let placed = ws.form_controls().collect::<Vec<_>>();
         assert_eq!(placed.len(), 2);
@@ -2912,9 +2931,7 @@ mod tests {
 
     #[test]
     fn set_group_child_replaces_nested_children_with_validation() {
-        use crate::drawing::{
-            ChildTransform, DrawingKind, DrawingMeta, GroupChild, RawDrawing,
-        };
+        use crate::drawing::{ChildTransform, DrawingKind, DrawingMeta, GroupChild, RawDrawing};
 
         let mut ws = Worksheet::new("Test");
         ws.add_drawing(group_with_button()).unwrap();
@@ -2922,7 +2939,7 @@ mod tests {
         let group_child = || GroupChild {
             meta: DrawingMeta::default(),
             transform: ChildTransform::default(),
-            kind: DrawingKind::Group(Box::new(crate::drawing::Group::default())),
+            kind: DrawingKind::Group(Box::default()),
         };
         ws.set_group_child(&[0, 0], group_child()).unwrap();
         assert!(matches!(

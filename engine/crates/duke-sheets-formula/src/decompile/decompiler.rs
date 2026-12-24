@@ -4,10 +4,10 @@
 //! operands and push the formatted result. At the end, the single remaining
 //! stack entry is the formula text.
 
-use crate::sheets::needs_quoting;
 use super::function_table;
 use super::parsed_token::ParsedToken;
 use super::{FormulaContext, SupBook};
+use crate::sheets::{needs_quoting, quoted};
 
 /// Operator precedence levels (higher = binds tighter).
 ///
@@ -283,7 +283,11 @@ pub fn decompile(tokens: &[ParsedToken], ctx: &FormulaContext) -> String {
                 row_relative,
                 col_relative,
             } => {
-                let (row, col) = resolve_refn_offset(ctx, (*row_offset, *row_relative), (*col_offset, *col_relative));
+                let (row, col) = resolve_refn_offset(
+                    ctx,
+                    (*row_offset, *row_relative),
+                    (*col_offset, *col_relative),
+                );
                 stack.push(StackEntry::atom(format_ref(
                     row,
                     col,
@@ -301,8 +305,16 @@ pub fn decompile(tokens: &[ParsedToken], ctx: &FormulaContext) -> String {
                 last_row_rel,
                 last_col_rel,
             } => {
-                let (fr, fc) = resolve_refn_offset(ctx, (*first_row_offset, *first_row_rel), (*first_col_offset, *first_col_rel));
-                let (lr, lc) = resolve_refn_offset(ctx, (*last_row_offset, *last_row_rel), (*last_col_offset, *last_col_rel));
+                let (fr, fc) = resolve_refn_offset(
+                    ctx,
+                    (*first_row_offset, *first_row_rel),
+                    (*first_col_offset, *first_col_rel),
+                );
+                let (lr, lc) = resolve_refn_offset(
+                    ctx,
+                    (*last_row_offset, *last_row_rel),
+                    (*last_col_offset, *last_col_rel),
+                );
                 stack.push(StackEntry::atom(format_area(
                     fr,
                     lr,
@@ -581,18 +593,7 @@ fn resolve_sheet_prefix(ctx: &FormulaContext, extern_sheet_idx: u16) -> String {
                     .get(entry.last_sheet as usize)
                     .cloned()
                     .unwrap_or_default();
-                if needs_quoting(&first_raw) || needs_quoting(&last_raw) {
-                    format!(
-                        "'{}'",
-                        format!(
-                            "{}:{}",
-                            first_raw.replace('\'', "''"),
-                            last_raw.replace('\'', "''")
-                        )
-                    )
-                } else {
-                    format!("{}:{}", first_raw, last_raw)
-                }
+                quoted(&format!("{first_raw}:{last_raw}"))
             }
         }
         SupBook::AddIn => {
@@ -620,11 +621,7 @@ fn direct_sheet_lookup(sheet_names: &[String], idx: u16) -> String {
     let i = idx as usize;
     if i < sheet_names.len() {
         let name = &sheet_names[i];
-        if needs_quoting(name) {
-            format!("'{}'", name.replace('\'', "''"))
-        } else {
-            name.clone()
-        }
+        quoted(name)
     } else {
         format!("_sheet{}", idx)
     }
@@ -644,9 +641,7 @@ fn resolve_namex(ctx: &FormulaContext, extern_sheet_idx: u16, name_idx: u32) -> 
                 SupBook::AddIn => {
                     // 1-based index into the AddIn SUPBOOK's EXTERNNAME list
                     // (Analysis-ToolPak add-in function names).
-                    if let Some(name) =
-                        nth_extern_name(ctx, entry.sup_book_idx, name_idx)
-                    {
+                    if let Some(name) = nth_extern_name(ctx, entry.sup_book_idx, name_idx) {
                         if function_table::function_index(&name)
                             .is_some_and(function_table::function_is_biff8_addin)
                         {
@@ -667,7 +662,11 @@ fn resolve_namex(ctx: &FormulaContext, extern_sheet_idx: u16, name_idx: u32) -> 
                 }
                 SupBook::External { path, .. } => {
                     let name = nth_extern_name(ctx, entry.sup_book_idx, name_idx);
-                    return format!("[{}]!{}", path, name.unwrap_or_else(|| format!("_name{name_idx}")));
+                    return format!(
+                        "[{}]!{}",
+                        path,
+                        name.unwrap_or_else(|| format!("_name{name_idx}"))
+                    );
                 }
             }
         }
@@ -704,11 +703,19 @@ fn resolve_refn_offset(ctx: &FormulaContext, row: (i32, bool), col: (i16, bool))
     let resolve = |(offset, relative): (i32, bool), base: u32, xls_limit: i64| {
         if !relative {
             // The row is a signed 16-bit number in .xls files.
-            return if offset < 0 { i64::from(offset) + xls_limit } else { i64::from(offset) };
+            return if offset < 0 {
+                i64::from(offset) + xls_limit
+            } else {
+                i64::from(offset)
+            };
         }
         let position = i64::from(base) + i64::from(offset);
         // Offsets wrap around the sheet, which only .xls files make use of.
-        if position < 0 { position + xls_limit } else { position }
+        if position < 0 {
+            position + xls_limit
+        } else {
+            position
+        }
     };
     (
         resolve(row, base.0, 65_536) as u32,

@@ -131,10 +131,18 @@ fn raw_link(col: u16, cnv_id: u32, rel_id: &str, url: &str) -> DrawingObject {
 fn xlsb_conflicting_raw_rel_ids_are_remapped() {
     let mut workbook = Workbook::new();
     let sheet = workbook.worksheet_mut(0).unwrap();
-    sheet.add_drawing(png("Pic").with_anchor(two_cell(8, 8, 9, 9))).unwrap();
-    sheet.add_drawing(raw_link(0, 11, "rId1", "https://one.example/")).unwrap();
-    sheet.add_drawing(raw_link(2, 12, "rId1", "https://two.example/")).unwrap();
-    sheet.add_drawing(raw_link(4, 13, "rId1", "https://one.example/")).unwrap();
+    sheet
+        .add_drawing(png("Pic").with_anchor(two_cell(8, 8, 9, 9)))
+        .unwrap();
+    sheet
+        .add_drawing(raw_link(0, 11, "rId1", "https://one.example/"))
+        .unwrap();
+    sheet
+        .add_drawing(raw_link(2, 12, "rId1", "https://two.example/"))
+        .unwrap();
+    sheet
+        .add_drawing(raw_link(4, 13, "rId1", "https://one.example/"))
+        .unwrap();
 
     let read = round_trip(&workbook);
     assert_eq!(kind_tags(&read), vec!["image", "raw", "raw", "raw"]);
@@ -183,7 +191,8 @@ fn xlsb_model_image_round_trips() {
     workbook
         .worksheet_mut(0)
         .unwrap()
-        .add_drawing(png("Pic").with_anchor(two_cell(1, 1, 3, 3))).unwrap();
+        .add_drawing(png("Pic").with_anchor(two_cell(1, 1, 3, 3)))
+        .unwrap();
 
     let read = round_trip(&workbook);
     assert_eq!(kind_tags(&read), vec!["image"]);
@@ -198,8 +207,8 @@ fn xlsb_model_image_round_trips() {
 fn xlsb_one_cell_and_absolute_image_anchors_round_trip() {
     let mut workbook = Workbook::new();
     let sheet = workbook.worksheet_mut(0).unwrap();
-    sheet.add_drawing(
-        png("OneCell").with_anchor(DrawingAnchor::OneCell {
+    sheet
+        .add_drawing(png("OneCell").with_anchor(DrawingAnchor::OneCell {
             from: CellMarker {
                 col: 1,
                 row: 2,
@@ -208,16 +217,16 @@ fn xlsb_one_cell_and_absolute_image_anchors_round_trip() {
             },
             width_emu: 1_200_000,
             height_emu: 700_000,
-        }),
-    ).unwrap();
-    sheet.add_drawing(
-        png("Absolute").with_anchor(DrawingAnchor::Absolute {
+        }))
+        .unwrap();
+    sheet
+        .add_drawing(png("Absolute").with_anchor(DrawingAnchor::Absolute {
             x_emu: 2_000_000,
             y_emu: 1_000_000,
             width_emu: 900_000,
             height_emu: 500_000,
-        }),
-    ).unwrap();
+        }))
+        .unwrap();
 
     let read = round_trip(&workbook);
     let images: Vec<_> = read.worksheet(0).unwrap().images().collect();
@@ -280,11 +289,17 @@ fn xlsb_chart_edits_persist() {
 fn xlsb_control_z_order_between_images_round_trips() {
     let mut workbook = Workbook::new();
     let sheet = workbook.worksheet_mut(0).unwrap();
-    sheet.add_drawing(png("Below").with_anchor(two_cell(0, 0, 2, 2))).unwrap();
-    sheet.add_drawing(
-        DrawingObject::form_control(checkbox("Middle")).with_anchor(two_cell(1, 1, 3, 3)),
-    ).unwrap();
-    sheet.add_drawing(png("Above").with_anchor(two_cell(2, 2, 4, 4))).unwrap();
+    sheet
+        .add_drawing(png("Below").with_anchor(two_cell(0, 0, 2, 2)))
+        .unwrap();
+    sheet
+        .add_drawing(
+            DrawingObject::form_control(checkbox("Middle")).with_anchor(two_cell(1, 1, 3, 3)),
+        )
+        .unwrap();
+    sheet
+        .add_drawing(png("Above").with_anchor(two_cell(2, 2, 4, 4)))
+        .unwrap();
 
     let read = round_trip(&workbook);
     assert_eq!(kind_tags(&read), vec!["image", "control", "image"]);
@@ -300,11 +315,15 @@ fn xlsb_control_z_order_between_images_round_trips() {
 #[test]
 fn xlsb_control_name_round_trips() {
     let mut workbook = Workbook::new();
-    workbook.worksheet_mut(0).unwrap().add_drawing(
-        DrawingObject::form_control(checkbox("Named"))
-            .with_anchor(two_cell(1, 1, 3, 3))
-            .with_name("Check Box 9"),
-    ).unwrap();
+    workbook
+        .worksheet_mut(0)
+        .unwrap()
+        .add_drawing(
+            DrawingObject::form_control(checkbox("Named"))
+                .with_anchor(two_cell(1, 1, 3, 3))
+                .with_name("Check Box 9"),
+        )
+        .unwrap();
 
     let read = round_trip(&workbook);
     let control = read
@@ -313,7 +332,10 @@ fn xlsb_control_name_round_trips() {
         .form_controls()
         .next()
         .expect("control");
-    assert_eq!(control.object.unwrap().meta.name.as_deref(), Some("Check Box 9"));
+    assert_eq!(
+        control.object.unwrap().meta.name.as_deref(),
+        Some("Check Box 9")
+    );
 }
 
 /// Comments keep their order relative to controls via the shared
@@ -322,22 +344,32 @@ fn xlsb_control_name_round_trips() {
 fn xlsb_comment_control_relative_order_round_trips() {
     let mut workbook = Workbook::new();
     let sheet = workbook.worksheet_mut(0).unwrap();
-    sheet.add_drawing(
-        DrawingObject::form_control(checkbox("First")).with_anchor(two_cell(0, 0, 2, 2)),
-    ).unwrap();
-    sheet.add_drawing(DrawingObject::comment(
-        4,
-        4,
-        CellComment::new("a", "between the controls"),
-    )).unwrap();
-    sheet.add_drawing(
-        DrawingObject::form_control(checkbox("Second")).with_anchor(two_cell(6, 6, 8, 8)),
-    ).unwrap();
+    sheet
+        .add_drawing(
+            DrawingObject::form_control(checkbox("First")).with_anchor(two_cell(0, 0, 2, 2)),
+        )
+        .unwrap();
+    sheet
+        .add_drawing(DrawingObject::comment(
+            4,
+            4,
+            CellComment::new("a", "between the controls"),
+        ))
+        .unwrap();
+    sheet
+        .add_drawing(
+            DrawingObject::form_control(checkbox("Second")).with_anchor(two_cell(6, 6, 8, 8)),
+        )
+        .unwrap();
 
     let read = round_trip(&workbook);
     assert_eq!(kind_tags(&read), vec!["control", "comment", "control"]);
     assert_eq!(
-        read.worksheet(0).unwrap().comment_at(4, 4).unwrap().plain_text(),
+        read.worksheet(0)
+            .unwrap()
+            .comment_at(4, 4)
+            .unwrap()
+            .plain_text(),
         "between the controls"
     );
 }
@@ -368,26 +400,28 @@ fn xlsb_group_of_images_round_trips() {
             _ => unreachable!(),
         },
     };
-    sheet.add_drawing(
-        DrawingObject::group(Group {
-            transform: GroupTransform {
-                x_emu: 609_600,
-                y_emu: 190_500,
-                cx_emu: 1_219_200,
-                cy_emu: 190_500,
-                child_x_emu: 0,
-                child_y_emu: 0,
-                child_cx_emu: 1_219_200,
-                child_cy_emu: 190_500,
-                rotation: 0,
-                flip_h: false,
-                flip_v: false,
-            },
-            children: vec![child("Left", 0), child("Right", 609_600)],
-        })
-        .with_anchor(two_cell(1, 1, 4, 2))
-        .with_name("Group 1"),
-    ).unwrap();
+    sheet
+        .add_drawing(
+            DrawingObject::group(Group {
+                transform: GroupTransform {
+                    x_emu: 609_600,
+                    y_emu: 190_500,
+                    cx_emu: 1_219_200,
+                    cy_emu: 190_500,
+                    child_x_emu: 0,
+                    child_y_emu: 0,
+                    child_cx_emu: 1_219_200,
+                    child_cy_emu: 190_500,
+                    rotation: 0,
+                    flip_h: false,
+                    flip_v: false,
+                },
+                children: vec![child("Left", 0), child("Right", 609_600)],
+            })
+            .with_anchor(two_cell(1, 1, 4, 2))
+            .with_name("Group 1"),
+        )
+        .unwrap();
 
     let read = round_trip(&workbook);
     assert_eq!(kind_tags(&read), vec!["group"]);
@@ -404,10 +438,14 @@ fn xlsb_group_of_images_round_trips() {
 fn xlsb_comment_anchor_round_trips() {
     let mut workbook = Workbook::new();
     let custom = two_cell(8, 2, 12, 9);
-    workbook.worksheet_mut(0).unwrap().add_drawing(
-        DrawingObject::comment(1, 1, CellComment::new("a", "moved popup"))
-            .with_anchor(custom.clone()),
-    ).unwrap();
+    workbook
+        .worksheet_mut(0)
+        .unwrap()
+        .add_drawing(
+            DrawingObject::comment(1, 1, CellComment::new("a", "moved popup"))
+                .with_anchor(custom.clone()),
+        )
+        .unwrap();
 
     let read = round_trip(&workbook);
     let comment = read
@@ -431,7 +469,8 @@ fn xlsb_comments_part_uses_spec_record_ids() {
     workbook
         .worksheet_mut(0)
         .unwrap()
-        .set_comment_at(5, 5, CellComment::new("probe", "a comment")).unwrap();
+        .set_comment_at(5, 5, CellComment::new("probe", "a comment"))
+        .unwrap();
     let bytes = write_bytes(&workbook);
 
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
@@ -526,32 +565,34 @@ fn wide_str(payload: &[u8]) -> String {
 fn xlsb_group_nested_control_keeps_drawing_and_vml_rels_aligned() {
     let mut workbook = Workbook::new();
     let sheet = workbook.worksheet_mut(0).unwrap();
-    sheet.add_drawing(
-        DrawingObject::group(Group {
-            transform: GroupTransform {
-                cx_emu: 400_000,
-                cy_emu: 400_000,
-                child_cx_emu: 400_000,
-                child_cy_emu: 400_000,
-                ..GroupTransform::default()
-            },
-            children: vec![GroupChild {
-                meta: DrawingMeta::default(),
-                transform: ChildTransform {
-                    cx_emu: 200_000,
-                    cy_emu: 200_000,
-                    ..ChildTransform::default()
+    sheet
+        .add_drawing(
+            DrawingObject::group(Group {
+                transform: GroupTransform {
+                    cx_emu: 400_000,
+                    cy_emu: 400_000,
+                    child_cx_emu: 400_000,
+                    child_cy_emu: 400_000,
+                    ..GroupTransform::default()
                 },
-                kind: DrawingKind::FormControl(FormControl::new(FormControlKind::Checkbox {
-                    caption: "In group".into(),
-                    state: duke_sheets::CheckState::Checked,
-                    cell_link: None,
-                    no_3d: false,
-                })),
-            }],
-        })
-        .with_anchor(two_cell(0, 0, 3, 3)),
-    ).unwrap();
+                children: vec![GroupChild {
+                    meta: DrawingMeta::default(),
+                    transform: ChildTransform {
+                        cx_emu: 200_000,
+                        cy_emu: 200_000,
+                        ..ChildTransform::default()
+                    },
+                    kind: DrawingKind::FormControl(FormControl::new(FormControlKind::Checkbox {
+                        caption: "In group".into(),
+                        state: duke_sheets::CheckState::Checked,
+                        cell_link: None,
+                        no_3d: false,
+                    })),
+                }],
+            })
+            .with_anchor(two_cell(0, 0, 3, 3)),
+        )
+        .unwrap();
     let bytes = write_bytes(&workbook);
 
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.clone())).unwrap();
@@ -661,7 +702,8 @@ fn xlsb_smartart_rel_ids_attributes_are_captured_and_round_trip() {
     workbook
         .worksheet_mut(0)
         .unwrap()
-        .add_drawing(png("Pic").with_anchor(two_cell(0, 0, 2, 2))).unwrap();
+        .add_drawing(png("Pic").with_anchor(two_cell(0, 0, 2, 2)))
+        .unwrap();
     let bytes = write_bytes(&workbook);
 
     // Rebuild the package with the anchor spliced into drawing1.xml,
@@ -689,10 +731,7 @@ fn xlsb_smartart_rel_ids_attributes_are_captured_and_round_trip() {
                     r#"<Relationship Id="{id}" Type="{rel_type}" Target="{target}"/>"#
                 ));
             }
-            let patched = text.replace(
-                "</Relationships>",
-                &format!("{appended}</Relationships>"),
-            );
+            let patched = text.replace("</Relationships>", &format!("{appended}</Relationships>"));
             out.write_all(patched.as_bytes()).unwrap();
         } else {
             out.write_all(&content).unwrap();
@@ -750,8 +789,12 @@ fn xlsb_smartart_rel_ids_attributes_are_captured_and_round_trip() {
 fn xlsb_empty_author_comment_keeps_attribution() {
     let mut workbook = Workbook::new();
     let sheet = workbook.worksheet_mut(0).unwrap();
-    sheet.set_comment_at(0, 0, CellComment::new("Bob", "named")).unwrap();
-    sheet.set_comment_at(1, 0, CellComment::new("", "anonymous")).unwrap();
+    sheet
+        .set_comment_at(0, 0, CellComment::new("Bob", "named"))
+        .unwrap();
+    sheet
+        .set_comment_at(1, 0, CellComment::new("", "anonymous"))
+        .unwrap();
 
     let read = round_trip(&workbook);
     let sheet = read.worksheet(0).unwrap();
@@ -790,12 +833,19 @@ fn xlsb_model_built_chart_ex_gets_generated_style_and_color_parts() {
 
     let names: Vec<String> = archive.file_names().map(str::to_string).collect();
     for part in ["xl/charts/style1.xml", "xl/charts/colors1.xml"] {
-        assert!(names.contains(&part.to_string()), "{part} missing: {names:?}");
+        assert!(
+            names.contains(&part.to_string()),
+            "{part} missing: {names:?}"
+        );
     }
 
     let mut read = |name: &str| {
         let mut s = String::new();
-        archive.by_name(name).unwrap().read_to_string(&mut s).unwrap();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut s)
+            .unwrap();
         s
     };
 
@@ -867,22 +917,29 @@ fn xlsb_raw_chart_style_is_replayed_and_not_modelled() {
 fn xlsb_standard_chart_and_chart_ex_style_parts_do_not_collide() {
     use std::io::Read;
 
-    let standard_style = duke_sheets_chart::write::chart_style_bytes(&duke_sheets_chart::ChartStyle::default());
-    let chart_ex_style = String::from_utf8(duke_sheets_chart::write::chart_style_bytes(&duke_sheets_chart::ChartStyle::default()))
-        .unwrap()
-        .replace(r#" id="201""#, r#" id="999""#)
-        .into_bytes();
+    let standard_style =
+        duke_sheets_chart::write::chart_style_bytes(&duke_sheets_chart::ChartStyle::default());
+    let chart_ex_style = String::from_utf8(duke_sheets_chart::write::chart_style_bytes(
+        &duke_sheets_chart::ChartStyle::default(),
+    ))
+    .unwrap()
+    .replace(r#" id="201""#, r#" id="999""#)
+    .into_bytes();
 
     let mut workbook = Workbook::new();
     let sheet = workbook.worksheet_mut(0).unwrap();
     let mut chart = Chart::new(ChartType::ColumnClustered);
     chart.add_series(DataSeries::new(DataReference::formula("Sheet1!$A$1:$A$3")));
-    chart.style = Some(duke_sheets_chart::ChartStylePart::Raw(standard_style.clone()));
+    chart.style = Some(duke_sheets_chart::ChartStylePart::Raw(
+        standard_style.clone(),
+    ));
     sheet.add_chart(chart, two_cell(2, 2, 8, 12)).unwrap();
 
     let mut chart_ex =
         duke_sheets_chart::parse::parse_chart_ex_xml(WATERFALL_CHART_EX).expect("parse chartEx");
-    chart_ex.style = Some(duke_sheets_chart::ChartStylePart::Raw(chart_ex_style.clone()));
+    chart_ex.style = Some(duke_sheets_chart::ChartStylePart::Raw(
+        chart_ex_style.clone(),
+    ));
     sheet
         .add_drawing(DrawingObject::chart_ex(chart_ex).with_anchor(two_cell(10, 2, 16, 12)))
         .unwrap();
@@ -901,11 +958,21 @@ fn xlsb_standard_chart_and_chart_ex_style_parts_do_not_collide() {
         v
     };
 
-    assert_eq!(read("xl/charts/style1.xml"), standard_style, "standard chart style");
-    assert_eq!(read("xl/charts/style2.xml"), chart_ex_style, "chartEx style must be verbatim");
+    assert_eq!(
+        read("xl/charts/style1.xml"),
+        standard_style,
+        "standard chart style"
+    );
+    assert_eq!(
+        read("xl/charts/style2.xml"),
+        chart_ex_style,
+        "chartEx style must be verbatim"
+    );
     assert_eq!(
         read("xl/charts/colors2.xml"),
-        duke_sheets_chart::write::chart_color_style_bytes(&duke_sheets_chart::ChartColorStyle::default()),
+        duke_sheets_chart::write::chart_color_style_bytes(
+            &duke_sheets_chart::ChartColorStyle::default()
+        ),
         "chartEx colours must be the generated default"
     );
 
@@ -985,8 +1052,11 @@ fn xlsb_preserved_part_keeps_its_own_relationships() {
 
     use duke_sheets_core::{RawDrawing, RawRel};
 
-    let style = duke_sheets_chart::write::chart_style_bytes(&duke_sheets_chart::ChartStyle::default());
-    let colors = duke_sheets_chart::write::chart_color_style_bytes(&duke_sheets_chart::ChartColorStyle::default());
+    let style =
+        duke_sheets_chart::write::chart_style_bytes(&duke_sheets_chart::ChartStyle::default());
+    let colors = duke_sheets_chart::write::chart_color_style_bytes(
+        &duke_sheets_chart::ChartColorStyle::default(),
+    );
     let chart_ex = b"<cx:chartSpace/>".to_vec();
 
     let raw = RawDrawing {
@@ -1044,7 +1114,11 @@ fn xlsb_preserved_part_keeps_its_own_relationships() {
 
     assert_eq!(read("xl/charts/chartEx1.xml"), chart_ex);
     assert_eq!(read("xl/charts/style1.xml"), style, "style part replayed");
-    assert_eq!(read("xl/charts/colors1.xml"), colors, "colours part replayed");
+    assert_eq!(
+        read("xl/charts/colors1.xml"),
+        colors,
+        "colours part replayed"
+    );
 
     let rels = String::from_utf8(read("xl/charts/_rels/chartEx1.xml.rels")).unwrap();
     for target in ["style1.xml", "colors1.xml"] {
@@ -1123,7 +1197,7 @@ fn xlsb_chart_ex_keeps_the_relationships_its_body_names() {
         out.start_file("xl/embeddings/book.xlsx", opts).unwrap();
         out.write_all(b"embedded workbook bytes").unwrap();
         out.start_file("xl/media/fallback.png", opts).unwrap();
-        out.write_all(&PNG_1PX).unwrap();
+        out.write_all(PNG_1PX).unwrap();
         out.finish().unwrap();
     }
 
@@ -1144,15 +1218,23 @@ fn xlsb_chart_ex_keeps_the_relationships_its_body_names() {
     };
 
     let body = String::from_utf8(read("xl/charts/chartEx1.xml")).unwrap();
-    assert!(body.contains(r#"r:id="rId8""#), "externalData id kept: {body}");
-    assert!(body.contains(r#"fallbackImg="rId9""#), "fallbackImg kept: {body}");
+    assert!(
+        body.contains(r#"r:id="rId8""#),
+        "externalData id kept: {body}"
+    );
+    assert!(
+        body.contains(r#"fallbackImg="rId9""#),
+        "fallbackImg kept: {body}"
+    );
 
     let rels = String::from_utf8(read("xl/charts/_rels/chartEx1.xml.rels")).unwrap();
     for id in ["rId8", "rId9"] {
         assert!(rels.contains(id), "{id} must still resolve: {rels}");
     }
     assert!(
-        !rels.contains(r#"Id="rId8" Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle"#),
+        !rels.contains(
+            r#"Id="rId8" Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle"#
+        ),
         "the style pair must not reuse an id the body already names: {rels}"
     );
     assert_eq!(read("xl/embeddings/book.xlsx"), b"embedded workbook bytes");

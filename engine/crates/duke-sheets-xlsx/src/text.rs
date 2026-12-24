@@ -62,7 +62,18 @@ mod tests {
 
     #[test]
     fn any_text_survives() {
-        for text in ["", "tax_xl", "new_x's", "_x", "_x00", "a_x0041_b", "_x005F_x0041_", "a\rb\u{1}", "_xé000_", "line\n\t_x000D"] {
+        for text in [
+            "",
+            "tax_xl",
+            "new_x's",
+            "_x",
+            "_x00",
+            "a_x0041_b",
+            "_x005F_x0041_",
+            "a\rb\u{1}",
+            "_xé000_",
+            "line\n\t_x000D",
+        ] {
             assert_eq!(from_file(&to_file(text)), text, "{text:?}");
             assert_eq!(from_file(&to_attribute(text)), text, "{text:?}");
         }

@@ -10,7 +10,7 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 pnpm dev         # http://127.0.0.1:5180
 ```
 
-`ANTHROPIC_API_KEY` can also go in `.env`. For a production build, run `pnpm build`, then `pnpm start`.
+`ANTHROPIC_API_KEY` can also go in `.env`. For a production build, run `pnpm build`, then `pnpm start`. `pnpm test` runs the tests.
 
 ## Structure
 
@@ -56,4 +56,6 @@ Its results are tested against answers read from Google Sheets, but it can still
 - Moving or sorting cells breaks their source links, because links belong to a cell address.
 - The server listens on 127.0.0.1 and has no login. Add one before putting it on a network, because every extraction spends API credit.
 
-The spreadsheet is [`@extend-ai/react-xlsx`](https://github.com/extend-hq/react-xlsx) (MIT).
+## Built with
+
+The spreadsheet view is [`@extend-ai/react-xlsx`](https://github.com/extend-hq/react-xlsx) (MIT). The engine comes from [duke-sheets](https://github.com/guseggert/duke-sheets) (MIT, `engine/LICENSE`).

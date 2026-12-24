@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use duke_sheets_libreoffice::bridge::LibreOfficeBridge;
-use duke_sheets_test_harness::lo::{URP_PORT, SHARED_DIR};
+use duke_sheets_test_harness::lo::{SHARED_DIR, URP_PORT};
 use tokio::runtime::Runtime;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();

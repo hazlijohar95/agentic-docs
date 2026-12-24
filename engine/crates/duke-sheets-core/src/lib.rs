@@ -38,10 +38,10 @@ pub mod form_control;
 pub mod hyperlink;
 pub mod locale;
 pub mod named_range;
-pub mod protection;
 pub mod pivot;
 pub mod pivot_chart;
 mod pivot_query;
+pub mod protection;
 pub mod range;
 pub mod rich_text;
 pub mod row;
@@ -66,15 +66,13 @@ pub use conditional_format::{
     CfColorValue, CfOperator, CfRuleType, CfValue, CfValueType, ConditionalFormatRule,
     IconSetStyle, TimePeriod,
 };
-pub use duke_sheets_chart::RawRel;
 pub use drawing::{
     default_comment_anchor, validate_anchor, validate_group_child, ChildTransform, CommentRef,
-    DrawingKind, DrawingMeta,
-    DrawingNodeMut, DrawingNodeRef, DrawingObject, DrawingPath, DrawingText, Group,
-    GroupChild, GroupTransform, Placed, RawDrawing, RectEmu, Shape, ShapeFill,
-    ShapeGeometry,
-    ShapeLine,
+    DrawingKind, DrawingMeta, DrawingNodeMut, DrawingNodeRef, DrawingObject, DrawingPath,
+    DrawingText, Group, GroupChild, GroupTransform, Placed, RawDrawing, RectEmu, Shape, ShapeFill,
+    ShapeGeometry, ShapeLine,
 };
+pub use duke_sheets_chart::RawRel;
 pub use error::{Error, Result};
 pub use external::{ExternalBook, ExternalSheet};
 pub use form_control::{

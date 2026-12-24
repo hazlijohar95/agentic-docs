@@ -50,7 +50,7 @@ pub fn detect_variant(encryption_info: &[u8]) -> CryptoResult<OoxmlVariant> {
 
     match (v_major, v_minor) {
         (4, 4) => Ok(OoxmlVariant::Agile),
-        (2 | 3 | 4, 2) => {
+        (2..=4, 2) => {
             // MS-OFFCRYPTO §2.3.4.4 EncryptionHeaderFlags:
             //   bit 2 (0x04) = fCryptoAPI - must be set in any 2007+ variant
             //   bit 5 (0x20) = fAES       - set => Standard, clear => Binary RC4

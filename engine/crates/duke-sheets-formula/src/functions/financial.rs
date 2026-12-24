@@ -1431,7 +1431,8 @@ mod tests {
                         FormulaValue::Number(18000.0),
                         FormulaValue::Number(21000.0),
                         FormulaValue::Number(26000.0),
-                    ]].into(),
+                    ]]
+                    .into(),
                     source: None,
                 },
                 FormulaValue::Number(0.1),
@@ -1446,7 +1447,8 @@ mod tests {
                 data: vec![vec![
                     FormulaValue::Number(100.0),
                     FormulaValue::Number(200.0),
-                ]].into(),
+                ]]
+                .into(),
                 source: None,
             }],
             &c,
@@ -1481,7 +1483,8 @@ mod tests {
                         FormulaValue::Number(21000.0),
                         FormulaValue::Number(37000.0),
                         FormulaValue::Number(46000.0),
-                    ]].into(),
+                    ]]
+                    .into(),
                     source: None,
                 },
                 FormulaValue::Number(0.1),
@@ -1534,7 +1537,8 @@ mod tests {
                         FormulaValue::Number(4250.0),
                         FormulaValue::Number(3250.0),
                         FormulaValue::Number(2750.0),
-                    ]].into(),
+                    ]]
+                    .into(),
                     source: None,
                 },
                 FormulaValue::Array {
@@ -1544,7 +1548,8 @@ mod tests {
                         FormulaValue::Number(39751.0),
                         FormulaValue::Number(39859.0),
                         FormulaValue::Number(39904.0),
-                    ]].into(),
+                    ]]
+                    .into(),
                     source: None,
                 },
             ],
@@ -1560,7 +1565,8 @@ mod tests {
                     data: vec![vec![
                         FormulaValue::Number(-100.0),
                         FormulaValue::Number(50.0),
-                    ]].into(),
+                    ]]
+                    .into(),
                     source: None,
                 },
                 FormulaValue::Array {

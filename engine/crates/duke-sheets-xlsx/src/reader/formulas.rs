@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use duke_sheets_formula::file_text::from_file;
 use duke_sheets_core::CellAddress;
+use duke_sheets_formula::file_text::from_file;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(super) enum CellFormulaKind {

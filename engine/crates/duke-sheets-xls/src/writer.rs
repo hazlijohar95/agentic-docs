@@ -5693,9 +5693,7 @@ fn flatten_shape(
                 .then(|| client_anchor_from_drawing_anchor_with_metrics(&comment.anchor, metrics))
                 .and_then(Result::ok);
             converted
-                .unwrap_or_else(|| {
-                    OfficeArtClientAnchor::comment_default(comment.row, comment.col)
-                })
+                .unwrap_or_else(|| OfficeArtClientAnchor::comment_default(comment.row, comment.col))
                 .write_to(&mut pre);
             write_client_data(&mut pre);
 
@@ -6017,8 +6015,7 @@ fn client_anchor_from_drawing_anchor_with_metrics(
         Ok(())
     };
 
-    if matches!(anchor, DrawingAnchor::Absolute { x_emu, y_emu, .. } if *x_emu < 0 || *y_emu < 0)
-    {
+    if matches!(anchor, DrawingAnchor::Absolute { x_emu, y_emu, .. } if *x_emu < 0 || *y_emu < 0) {
         return Err(XlsError::InvalidFormat(
             "XLS absolute drawing anchor cannot start at a negative position".into(),
         ));
@@ -6243,12 +6240,7 @@ fn deterministic_guid(seed: u32) -> [u8; 16] {
 /// Emit a comment's `TXO` record + the two `CONTINUE` records that
 /// carry its text payload and formatting runs.
 fn write_comment_txo_to_vec(out: &mut Vec<u8>, comment: &CommentShape) -> XlsResult<()> {
-    write_txo_records(
-        out,
-        &comment.text.plain_text(),
-        0x0212,
-        &comment.txo_runs,
-    )
+    write_txo_records(out, &comment.text.plain_text(), 0x0212, &comment.txo_runs)
 }
 
 /// Emit a `TXO` record with the given flags, plus (for non-empty
@@ -7167,7 +7159,11 @@ mod tests {
             props
         };
         assert_eq!(line_props(false), 0x0008_0008, "outlined shape sets fLine");
-        assert_eq!(line_props(true), 0x0008_0000, "no-outline shape clears fLine");
+        assert_eq!(
+            line_props(true),
+            0x0008_0000,
+            "no-outline shape clears fLine"
+        );
     }
 
     fn test_control_shape(spid: u32, obj_id: u16) -> SheetShape {
@@ -7204,12 +7200,13 @@ mod tests {
             let h = OfficeArtRecordHeader::read_from(&bytes[cursor..]).ok()?;
             if h.rec_type == er::FOPT {
                 let (table, _) = FoptTable::read_from(&bytes[cursor..]).ok()?;
-                return table.entries().find(|entry| entry.id == 0x0004).map(
-                    |entry| match entry.value {
+                return table
+                    .entries()
+                    .find(|entry| entry.id == 0x0004)
+                    .map(|entry| match entry.value {
                         FoptValue::Simple(v) => v,
                         FoptValue::Complex(_) => panic!("rotation is a simple property"),
-                    },
-                );
+                    });
             }
             cursor += HEADER_LEN
                 + if h.is_container() {
@@ -7245,7 +7242,13 @@ mod tests {
         };
         let metrics = duke_sheets_core::Worksheet::new("m");
         let mut flats = Vec::new();
-        flatten_shape(&SheetShape::Group(group), &mut flats, &metrics, &duke_sheets_core::style::ThemePalette::default()).expect("flatten");
+        flatten_shape(
+            &SheetShape::Group(group),
+            &mut flats,
+            &metrics,
+            &duke_sheets_core::style::ThemePalette::default(),
+        )
+        .expect("flatten");
         assert_eq!(
             fopt_rotation_in(&flats[0].pre),
             Some(5_898_240),
@@ -7271,7 +7274,13 @@ mod tests {
         };
         let metrics = duke_sheets_core::Worksheet::new("m");
         let mut flats = Vec::new();
-        flatten_shape(&SheetShape::Picture(picture), &mut flats, &metrics, &duke_sheets_core::style::ThemePalette::default()).expect("flatten");
+        flatten_shape(
+            &SheetShape::Picture(picture),
+            &mut flats,
+            &metrics,
+            &duke_sheets_core::style::ThemePalette::default(),
+        )
+        .expect("flatten");
         assert_eq!(
             fopt_rotation_in(&flats[0].pre),
             Some(5_898_240),

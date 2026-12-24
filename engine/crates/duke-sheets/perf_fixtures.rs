@@ -9,7 +9,7 @@ pub fn build_fixture(name: &str) -> Workbook {
 
 pub fn build_repeated_lookup_fixture(calc_rows: u32, lookup_rows: u32) -> Workbook {
     let mut wb = Workbook::new();
-    let _ = wb.worksheet_mut(0).unwrap().set_name("Calc");
+    wb.worksheet_mut(0).unwrap().set_name("Calc");
     let _ = wb.add_worksheet_with_name("Lookup");
 
     {

@@ -127,7 +127,7 @@ fn font_style_to_run_font(f: &FontStyle) -> RunFont {
         },
         size: if f.size != d.size { Some(f.size) } else { None },
         color: if f.color != d.color {
-            Some(f.color.clone())
+            Some(f.color)
         } else {
             None
         },

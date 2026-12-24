@@ -16,10 +16,10 @@ use crate::opc::{
     RelationshipKind, RelationshipSet, XlsxDiagnosticCode, XlsxDiagnosticSeverity,
     XlsxPackagePolicy,
 };
-use crate::text;
 use crate::styles::{
     read_styles_xml, register_roundtrip_style_data, register_roundtrip_theme_data, ParsedStyles,
 };
+use crate::text;
 use comments::read_comments_list;
 use conditional_format::{
     apply_cf_formulas, parse_cf_rule_attrs, parse_color_element, parse_sqref,
@@ -96,10 +96,11 @@ fn parse_iso_date(value: &str, date_1904: bool) -> Option<f64> {
             serial += 1.0;
         }
     }
-    Some(serial + (time.num_seconds_from_midnight() as f64 + time.nanosecond() as f64 / 1e9) / 86400.0)
+    Some(
+        serial
+            + (time.num_seconds_from_midnight() as f64 + time.nanosecond() as f64 / 1e9) / 86400.0,
+    )
 }
-
-/// Resolve a relative path from a drawing's .rels against the drawing's own path.
 
 fn read_chart_style_color<R: Read + Seek>(
     package: &mut OpcPackage<R>,
@@ -856,7 +857,7 @@ impl XlsxReader {
         // Worksheets and chartsheets are interleaved in workbook.xml <sheets>;
         // we store them in separate Vecs but record ordering in sheet_order.
         let mut ws_count: usize = 0;
-        for (_idx, sheet_entry) in sheet_info.iter().enumerate() {
+        for sheet_entry in sheet_info.iter() {
             if let Some(path) = sheet_paths.get(&sheet_entry.r_id) {
                 let sheet_idx = workbook.add_worksheet_with_name_unchecked(&sheet_entry.name);
                 ws_count += 1;
@@ -875,13 +876,13 @@ impl XlsxReader {
                 let worksheet_file = package.open_zip_name(path)?;
                 let pending_controls =
                     form_controls::dedupe_pending_controls(Self::read_worksheet(
-                    worksheet_file,
-                    workbook.worksheet_mut(sheet_idx).unwrap(),
-                    &shared_strings,
-                    &cell_styles,
-                    &dxf_styles,
-                    &sheet_rels,
-                )?);
+                        worksheet_file,
+                        workbook.worksheet_mut(sheet_idx).unwrap(),
+                        &shared_strings,
+                        &cell_styles,
+                        &dxf_styles,
+                        &sheet_rels,
+                    )?);
 
                 // Read comments for this worksheet (if present).
                 // Resolve paths via sheet .rels relationships; fall back to
@@ -1109,7 +1110,8 @@ impl XlsxReader {
             register_roundtrip_theme_data(&workbook, theme_bytes);
         }
 
-        if let Err(error) = crate::pivots::read_pivots(&mut package, &workbook_path, &mut workbook) {
+        if let Err(error) = crate::pivots::read_pivots(&mut package, &workbook_path, &mut workbook)
+        {
             crate::pivots::preserve_read_failure(&mut workbook, &error);
         }
         package.finish_viewer_archive()?;
@@ -1571,11 +1573,10 @@ impl XlsxReader {
                                             Some(String::from_utf8_lossy(&attr.value).into_owned())
                                     }
                                     b"macro" => {
-                                        pending.macro_name = Some(
-                                            duke_sheets_vml::decode_macro_formula(
+                                        pending.macro_name =
+                                            Some(duke_sheets_vml::decode_macro_formula(
                                                 &String::from_utf8_lossy(&attr.value),
-                                            ),
-                                        )
+                                            ))
                                     }
                                     _ => {}
                                 }
@@ -2248,8 +2249,12 @@ impl XlsxReader {
                                         || current_formula_state.kind == CellFormulaKind::DataTable
                                     {
                                         let formula_text = match current_formula_state.kind {
-                                            CellFormulaKind::DataTable => current_formula_state.data_table(),
-                                            _ => from_file(current_formula.as_deref().unwrap_or_default()),
+                                            CellFormulaKind::DataTable => {
+                                                current_formula_state.data_table()
+                                            }
+                                            _ => from_file(
+                                                current_formula.as_deref().unwrap_or_default(),
+                                            ),
                                         };
                                         pending_array_formulas.push((
                                             cell_ref.clone(),
@@ -2356,7 +2361,8 @@ impl XlsxReader {
                         }
                         b"cfRule" => {
                             if let Some(mut rule) = current_cf_rule.take() {
-                                let formulas: Vec<String> = cf_formulas.iter().map(|text| from_file(text)).collect();
+                                let formulas: Vec<String> =
+                                    cf_formulas.iter().map(|text| from_file(text)).collect();
                                 apply_cf_formulas(&mut rule, &formulas);
                                 // Apply DXF style if present
                                 if let Some(dxf_id) = rule.dxf_id {
@@ -3317,7 +3323,8 @@ impl XlsxReader {
             if kind == CellFormulaKind::Array {
                 let text = format!("={}", formula_text.trim_start_matches('='));
                 let cached = worksheet.get_value_at(anchor.row, anchor.col);
-                let _ = worksheet.set_formula_with_cached_value_at(anchor.row, anchor.col, &text, cached);
+                let _ = worksheet
+                    .set_formula_with_cached_value_at(anchor.row, anchor.col, &text, cached);
                 worksheet.restore_spill(anchor, rows, cols);
                 continue;
             }
@@ -3355,9 +3362,13 @@ impl XlsxReader {
             // An array formula with a range has been dealt with above.
             let done = worksheet
                 .formula_data_at(anchor_row, anchor_col)
-                .map_or(true, |formula| formula.is_array_formula());
+                .is_none_or(|formula| formula.is_array_formula());
             if !done {
-                worksheet.restore_spill(CellAddress::new(anchor_row, anchor_col), num_rows, num_cols);
+                worksheet.restore_spill(
+                    CellAddress::new(anchor_row, anchor_col),
+                    num_rows,
+                    num_cols,
+                );
             }
         }
 
@@ -3765,7 +3776,9 @@ impl XlsxReader {
                             SharedStringEntry::Rich(runs) => CellValue::rich_text(runs.clone()),
                         })
                     }),
-                    Some("str") | Some("inlineStr") => Some(CellValue::String(text::from_file(v).into())),
+                    Some("str") | Some("inlineStr") => {
+                        Some(CellValue::String(text::from_file(v).into()))
+                    }
                     Some("d") => Some(
                         parse_iso_date(v, worksheet.date_1904())
                             .map(CellValue::Number)
@@ -4443,7 +4456,8 @@ mod tests {
             zip.write_all(br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.bin"/></Relationships>"#).unwrap();
             // A BIFF12 BrtBeginBook record, not XML.
             zip.start_file("xl/workbook.bin", options).unwrap();
-            zip.write_all(&[0x83, 0x00, 0x8F, 0x00, 0x00, 0x00]).unwrap();
+            zip.write_all(&[0x83, 0x00, 0x8F, 0x00, 0x00, 0x00])
+                .unwrap();
             zip.finish().unwrap();
         }
 

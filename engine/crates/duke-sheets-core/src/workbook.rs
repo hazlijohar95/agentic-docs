@@ -317,7 +317,7 @@ impl Workbook {
 
             for (index, placed) in controls.iter().enumerate() {
                 if let Some((_, paths)) = scope {
-                    if !paths.iter().any(|path| *path == placed.path) {
+                    if !paths.contains(&placed.path) {
                         continue;
                     }
                 }

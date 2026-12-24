@@ -1280,7 +1280,9 @@ fn sum_pairs(args: &[FormulaValue], term: impl Fn(f64, f64) -> f64) -> FormulaVa
         return FormulaValue::Error(CellError::Value);
     };
     let cells = |value: &FormulaValue| match value {
-        FormulaValue::Array { data, .. } => data.iter().flat_map(|row| row.iter().cloned()).collect(),
+        FormulaValue::Array { data, .. } => {
+            data.iter().flat_map(|row| row.iter().cloned()).collect()
+        }
         other => vec![other.clone()],
     };
     let (x, y) = (cells(x), cells(y));
@@ -1290,7 +1292,9 @@ fn sum_pairs(args: &[FormulaValue], term: impl Fn(f64, f64) -> f64) -> FormulaVa
     let mut sum = 0.0;
     for pair in x.iter().zip(&y) {
         match pair {
-            (FormulaValue::Error(error), _) | (_, FormulaValue::Error(error)) => return FormulaValue::Error(*error),
+            (FormulaValue::Error(error), _) | (_, FormulaValue::Error(error)) => {
+                return FormulaValue::Error(*error)
+            }
             (FormulaValue::Number(x), FormulaValue::Number(y)) => sum += term(*x, *y),
             _ => {}
         }
@@ -1866,7 +1870,8 @@ mod tests {
             data: vec![
                 vec![FormulaValue::Number(1.0), FormulaValue::Number(2.0)],
                 vec![FormulaValue::Number(3.0), FormulaValue::Number(4.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         let det = num(fn_mdeterm(std::slice::from_ref(&matrix), &ctx).unwrap());
@@ -1929,7 +1934,8 @@ mod tests {
                 FormulaValue::Number(1.0),
                 FormulaValue::Number(2.0),
                 FormulaValue::Number(3.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         let s = num(fn_seriessum(
@@ -1977,7 +1983,8 @@ mod tests {
             data: vec![
                 vec![FormulaValue::Number(1.0), FormulaValue::Number(2.0)],
                 vec![FormulaValue::Number(3.0), FormulaValue::Number(4.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         assert_eq!(
@@ -3016,7 +3023,8 @@ mod tests {
                 FormulaValue::Number(-1.0 / 2.0),   // -1/2!
                 FormulaValue::Number(1.0 / 24.0),   // 1/4!
                 FormulaValue::Number(-1.0 / 720.0), // -1/6!
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         let s = num(fn_seriessum(
@@ -3050,7 +3058,8 @@ mod tests {
                 FormulaValue::Number(8.0),
                 FormulaValue::Number(7.0),
                 FormulaValue::Number(5.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         let y = FormulaValue::Array {
@@ -3062,7 +3071,8 @@ mod tests {
                 FormulaValue::Number(5.0),
                 FormulaValue::Number(4.0),
                 FormulaValue::Number(4.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         assert_eq!(
@@ -3088,7 +3098,8 @@ mod tests {
                 FormulaValue::Number(8.0),
                 FormulaValue::Number(7.0),
                 FormulaValue::Number(5.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         let y = FormulaValue::Array {
@@ -3100,7 +3111,8 @@ mod tests {
                 FormulaValue::Number(5.0),
                 FormulaValue::Number(4.0),
                 FormulaValue::Number(4.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         assert_eq!(
@@ -3126,7 +3138,8 @@ mod tests {
                 FormulaValue::Number(8.0),
                 FormulaValue::Number(7.0),
                 FormulaValue::Number(5.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         let y = FormulaValue::Array {
@@ -3138,7 +3151,8 @@ mod tests {
                 FormulaValue::Number(5.0),
                 FormulaValue::Number(4.0),
                 FormulaValue::Number(4.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         assert_eq!(
@@ -3158,7 +3172,8 @@ mod tests {
             data: vec![
                 vec![FormulaValue::Number(1.0), FormulaValue::Number(3.0)],
                 vec![FormulaValue::Number(7.0), FormulaValue::Number(2.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         assert!((num(fn_mdeterm(std::slice::from_ref(&m), &ctx).unwrap()) - (-19.0)).abs() < 1e-10);
@@ -3180,7 +3195,8 @@ mod tests {
                     FormulaValue::Number(2.0),
                     FormulaValue::Number(3.0),
                 ],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         assert!((num(fn_mdeterm(std::slice::from_ref(&m3), &ctx).unwrap()) - (-6.0)).abs() < 1e-10);
@@ -3197,7 +3213,8 @@ mod tests {
                     FormulaValue::Number(5.0),
                     FormulaValue::Number(6.0),
                 ],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         assert_eq!(
@@ -3217,7 +3234,8 @@ mod tests {
             data: vec![
                 vec![FormulaValue::Number(4.0), FormulaValue::Number(-1.0)],
                 vec![FormulaValue::Number(2.0), FormulaValue::Number(0.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         let inv = fn_minverse(std::slice::from_ref(&m), &ctx).unwrap();
@@ -3234,7 +3252,8 @@ mod tests {
             data: vec![
                 vec![FormulaValue::Number(1.0), FormulaValue::Number(2.0)],
                 vec![FormulaValue::Number(3.0), FormulaValue::Number(4.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         let inv2 = fn_minverse(std::slice::from_ref(&m2), &ctx).unwrap();
@@ -3259,14 +3278,16 @@ mod tests {
             data: vec![
                 vec![FormulaValue::Number(1.0), FormulaValue::Number(3.0)],
                 vec![FormulaValue::Number(7.0), FormulaValue::Number(2.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         let b = FormulaValue::Array {
             data: vec![
                 vec![FormulaValue::Number(2.0), FormulaValue::Number(0.0)],
                 vec![FormulaValue::Number(0.0), FormulaValue::Number(2.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         let result = fn_mmult(&[a, b], &ctx).unwrap();
@@ -3315,7 +3336,8 @@ mod tests {
                 vec![FormulaValue::Number(96.0)],
                 vec![FormulaValue::Number(57.0)],
                 vec![FormulaValue::Number(83.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         // AGGREGATE(4, 6, data) = MAX ignoring errors = 96
@@ -3497,7 +3519,7 @@ mod tests {
         // Default: single random number in [0, 1)
         let one = fn_randarray(&[], &ctx).unwrap();
         if let FormulaValue::Number(n) = one {
-            assert!(n >= 0.0 && n < 1.0);
+            assert!((0.0..1.0).contains(&n));
         } else {
             panic!("expected number for default RANDARRAY");
         }
@@ -3529,7 +3551,7 @@ mod tests {
             assert_eq!(rows.len(), 5);
             for row in &rows {
                 if let FormulaValue::Number(n) = row[0] {
-                    assert!(n >= 1.0 && n <= 100.0);
+                    assert!((1.0..=100.0).contains(&n));
                     assert_eq!(n, n.floor()); // must be integer
                 }
             }
@@ -3564,7 +3586,8 @@ mod tests {
             data: vec![vec![
                 FormulaValue::Number(7600.0),
                 FormulaValue::Number(56100.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         let all = FormulaValue::Array {
@@ -3581,7 +3604,8 @@ mod tests {
                 FormulaValue::Number(61400.0),
                 FormulaValue::Number(7000.0),
                 FormulaValue::Number(48500.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         let result = num(fn_percentof(&[subset, all], &ctx).unwrap());
@@ -3610,7 +3634,8 @@ mod tests {
                 FormulaValue::Number(10.0),
                 FormulaValue::Number(10.0),
                 FormulaValue::Number(10.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         assert!((num(fn_percentof(&[half_sub, half_all], &ctx).unwrap()) - 0.5).abs() < 1e-10);
@@ -3667,7 +3692,8 @@ mod tests {
                 FormulaValue::Number(10.0),
                 FormulaValue::Number(20.0),
                 FormulaValue::Number(30.0),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         assert!((num(fn_percentof(&[same.clone(), same], &ctx).unwrap()) - 1.0).abs() < 1e-10);
@@ -3679,7 +3705,8 @@ mod tests {
                 FormulaValue::String("text".to_string()),
                 FormulaValue::Boolean(true),
                 FormulaValue::Empty,
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         let all_mixed = FormulaValue::Array {
@@ -3687,7 +3714,8 @@ mod tests {
                 FormulaValue::Number(10.0),
                 FormulaValue::Number(40.0),
                 FormulaValue::String("ignored".to_string()),
-            ]].into(),
+            ]]
+            .into(),
             source: None,
         };
         assert!((num(fn_percentof(&[subset_mixed, all_mixed], &ctx).unwrap()) - 0.2).abs() < 1e-10);

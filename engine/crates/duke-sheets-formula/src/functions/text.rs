@@ -580,7 +580,10 @@ pub fn fn_text(args: &[FormulaValue], ctx: &EvaluationContext) -> FormulaResult<
     // format's text section, and booleans ignore the format.
     let format = format_text.as_string();
     let mut options = ssfmt::FormatOptions::default();
-    if ctx.workbook.is_some_and(|workbook| workbook.settings().date_1904) {
+    if ctx
+        .workbook
+        .is_some_and(|workbook| workbook.settings().date_1904)
+    {
         options.date_system = ssfmt::DateSystem::Date1904;
     }
     let result = match value {

@@ -7,7 +7,6 @@ use duke_sheets_core::style::{
     Underline, VerticalAlignment,
 };
 
-
 use crate::biff12::color::parse_brt_color;
 use crate::biff12::parser;
 use crate::biff12::records;
@@ -502,7 +501,7 @@ fn parse_fill(buf: &[u8]) -> FillStyle {
 ///   37..46 diagonal edge
 fn parse_border(buf: &[u8]) -> BorderStyle {
     let mut border = BorderStyle::default();
-    if buf.len() < 1 {
+    if buf.is_empty() {
         return border;
     }
 
@@ -628,53 +627,41 @@ fn parse_dxf_font(buf: &[u8], mut pos: usize, style: &mut Style) -> usize {
     };
 
     // bit 0: bold/weight present
-    if (font_flags & 0x01) != 0 {
-        if pos + 2 <= buf.len() {
-            let bls = parser::read_u16(buf, pos);
-            style.font.bold = bls >= 700;
-            pos += 2;
-        }
+    if (font_flags & 0x01) != 0 && pos + 2 <= buf.len() {
+        let bls = parser::read_u16(buf, pos);
+        style.font.bold = bls >= 700;
+        pos += 2;
     }
     // bit 1: italic present
-    if (font_flags & 0x02) != 0 {
-        if pos < buf.len() {
-            style.font.italic = buf[pos] != 0;
-            pos += 1;
-        }
+    if (font_flags & 0x02) != 0 && pos < buf.len() {
+        style.font.italic = buf[pos] != 0;
+        pos += 1;
     }
     // bit 2: underline present
-    if (font_flags & 0x04) != 0 {
-        if pos < buf.len() {
-            style.font.underline = match buf[pos] {
-                0 => Underline::None,
-                1 => Underline::Single,
-                2 => Underline::Double,
-                _ => Underline::Single,
-            };
-            pos += 1;
-        }
+    if (font_flags & 0x04) != 0 && pos < buf.len() {
+        style.font.underline = match buf[pos] {
+            0 => Underline::None,
+            1 => Underline::Single,
+            2 => Underline::Double,
+            _ => Underline::Single,
+        };
+        pos += 1;
     }
     // bit 3: strikethrough present
-    if (font_flags & 0x08) != 0 {
-        if pos < buf.len() {
-            style.font.strikethrough = buf[pos] != 0;
-            pos += 1;
-        }
+    if (font_flags & 0x08) != 0 && pos < buf.len() {
+        style.font.strikethrough = buf[pos] != 0;
+        pos += 1;
     }
     // bit 4: color present
-    if (font_flags & 0x10) != 0 {
-        if pos + 8 <= buf.len() {
-            style.font.color = parse_brt_color(buf, pos);
-            pos += 8;
-        }
+    if (font_flags & 0x10) != 0 && pos + 8 <= buf.len() {
+        style.font.color = parse_brt_color(buf, pos);
+        pos += 8;
     }
     // bit 5: size present
-    if (font_flags & 0x20) != 0 {
-        if pos + 2 <= buf.len() {
-            let dy_height = parser::read_u16(buf, pos);
-            style.font.size = dy_height as f64 / 20.0;
-            pos += 2;
-        }
+    if (font_flags & 0x20) != 0 && pos + 2 <= buf.len() {
+        let dy_height = parser::read_u16(buf, pos);
+        style.font.size = dy_height as f64 / 20.0;
+        pos += 2;
     }
     // bit 6: name present
     if (font_flags & 0x40) != 0 {

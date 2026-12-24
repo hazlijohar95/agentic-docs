@@ -16,30 +16,37 @@ type Resolved = Result<RangeSource, CellError>;
 pub(crate) fn resolve(expr: &FormulaExpr, ctx: &EvaluationContext) -> Option<Resolved> {
     let sheet = |name: Option<&str>| ctx.sheet_index(name).ok_or(CellError::Ref);
     match expr {
-        FormulaExpr::CellRef(reference) => Some(sheet(reference.sheet.as_deref()).map(|sheet| RangeSource {
-            sheet,
-            start_row: reference.address.row,
-            start_col: reference.address.col,
-            end_row: reference.address.row,
-            end_col: reference.address.col,
-        })),
-        FormulaExpr::RangeRef(reference) => Some(sheet(reference.sheet.as_deref()).map(|sheet| RangeSource {
-            sheet,
-            start_row: reference.range.start.row,
-            start_col: reference.range.start.col,
-            end_row: reference.range.end.row,
-            end_col: reference.range.end.col,
-        })),
-        FormulaExpr::NameRef(name) => resolve_name(name, ctx),
-        FormulaExpr::StructuredRef(reference) => {
-            Some(ctx.structured_reference(reference).unwrap_or(Err(CellError::Ref)))
+        FormulaExpr::CellRef(reference) => {
+            Some(sheet(reference.sheet.as_deref()).map(|sheet| RangeSource {
+                sheet,
+                start_row: reference.address.row,
+                start_col: reference.address.col,
+                end_row: reference.address.row,
+                end_col: reference.address.col,
+            }))
         }
+        FormulaExpr::RangeRef(reference) => {
+            Some(sheet(reference.sheet.as_deref()).map(|sheet| RangeSource {
+                sheet,
+                start_row: reference.range.start.row,
+                start_col: reference.range.start.col,
+                end_row: reference.range.end.row,
+                end_col: reference.range.end.col,
+            }))
+        }
+        FormulaExpr::NameRef(name) => resolve_name(name, ctx),
+        FormulaExpr::StructuredRef(reference) => Some(
+            ctx.structured_reference(reference)
+                .unwrap_or(Err(CellError::Ref)),
+        ),
         FormulaExpr::UnaryOp { op, operand } => match op {
             UnaryOperator::Paren => resolve(operand, ctx),
             UnaryOperator::ImplicitIntersection => {
                 Some(resolve(operand, ctx)?.and_then(|source| intersect_with_cell(&source, ctx)))
             }
-            UnaryOperator::SpillRange => Some(resolve(operand, ctx)?.map(|source| spill_range(source, ctx))),
+            UnaryOperator::SpillRange => {
+                Some(resolve(operand, ctx)?.map(|source| spill_range(source, ctx)))
+            }
             _ => None,
         },
         FormulaExpr::BinaryOp { op, left, right } => {
@@ -60,7 +67,9 @@ pub(crate) fn resolve(expr: &FormulaExpr, ctx: &EvaluationContext) -> Option<Res
                 let base = resolve(base, ctx)?;
                 Some(base.and_then(|base| index(base, position, ctx)))
             }
-            ("INDIRECT", [text, style @ ..]) if style.len() <= 1 => Some(indirect(text, style.first(), ctx)),
+            ("INDIRECT", [text, style @ ..]) if style.len() <= 1 => {
+                Some(indirect(text, style.first(), ctx))
+            }
             _ => None,
         },
         FormulaExpr::Error(error) => Some(Err(*error)),
@@ -80,7 +89,11 @@ fn resolve_name(name: &str, ctx: &EvaluationContext) -> Option<Resolved> {
 }
 
 /// An integer argument. A missing or empty one takes `default`.
-fn integer(arg: Option<&FormulaExpr>, default: i64, ctx: &EvaluationContext) -> Result<i64, CellError> {
+fn integer(
+    arg: Option<&FormulaExpr>,
+    default: i64,
+    ctx: &EvaluationContext,
+) -> Result<i64, CellError> {
     match arg {
         None | Some(FormulaExpr::Empty) => Ok(default),
         Some(arg) => match evaluate(arg, ctx).map_err(|_| CellError::Value)? {
@@ -160,7 +173,8 @@ fn indirect(text: &FormulaExpr, style: Option<&FormulaExpr>, ctx: &EvaluationCon
         }
     }
     let inner = ctx.without_locals().deeper().ok_or(CellError::Num)?;
-    let formula = crate::parser::parse_formula(&format!("={}", text.trim())).map_err(|_| CellError::Ref)?;
+    let formula =
+        crate::parser::parse_formula(&format!("={}", text.trim())).map_err(|_| CellError::Ref)?;
     match formula {
         FormulaExpr::Function { .. } => Err(CellError::Ref),
         formula => resolve(&formula, &inner).unwrap_or(Err(CellError::Ref)),
@@ -199,13 +213,18 @@ fn common_range(left: RangeSource, right: RangeSource) -> Resolved {
 
 /// `@`: the one cell of a row or column that lines up with the formula's own cell.
 fn intersect_with_cell(source: &RangeSource, ctx: &EvaluationContext) -> Resolved {
-    let along = |start: u32, end: u32, own: u32| match (start == end, (start..=end).contains(&own)) {
+    let along = |start: u32, end: u32, own: u32| match (start == end, (start..=end).contains(&own))
+    {
         (true, _) => Ok(start),
         (false, true) => Ok(own),
         (false, false) => Err(CellError::Value),
     };
     let row = along(source.start_row, source.end_row, ctx.current_row)?;
-    let col = along(source.start_col.into(), source.end_col.into(), ctx.current_col.into())? as u16;
+    let col = along(
+        source.start_col.into(),
+        source.end_col.into(),
+        ctx.current_col.into(),
+    )? as u16;
     Ok(RangeSource {
         sheet: source.sheet,
         start_row: row,

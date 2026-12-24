@@ -530,42 +530,42 @@ impl ChartParser {
 
     /// Forward an event into the open capture, closing it at depth zero.
     fn capture(&mut self, ev: &Event) {
-    let done = match ev {
-        Event::Start(_) => {
-            self.ext_depth += 1;
-            false
+        let done = match ev {
+            Event::Start(_) => {
+                self.ext_depth += 1;
+                false
+            }
+            Event::End(_) => {
+                self.ext_depth -= 1;
+                self.ext_depth == 0
+            }
+            Event::Eof => true,
+            _ => false,
+        };
+        if let Some(w) = self.ext_writer.as_mut() {
+            if !matches!(ev, Event::Eof) {
+                let _ = w.write_event(ev.clone());
+            }
         }
-        Event::End(_) => {
-            self.ext_depth -= 1;
-            self.ext_depth == 0
-        }
-        Event::Eof => true,
-        _ => false,
-    };
-    if let Some(w) = self.ext_writer.as_mut() {
-        if !matches!(ev, Event::Eof) {
-            let _ = w.write_event(ev.clone());
-        }
-    }
-    if done {
-        if let Some(w) = self.ext_writer.take() {
-            let raw = w.into_inner().into_inner();
-            match self.ext_dest {
-                ExtLstDest::Series => self.ser_raw_ext = Some(raw),
-                ExtLstDest::Axis => self.ax_raw_ext = Some(raw),
-                ExtLstDest::TypeGroup => self.group_raw_ext = Some(raw),
-                ExtLstDest::Chart => {
-                    self.result.raw_extensions.insert("chart".into(), raw);
-                }
-                ExtLstDest::PlotArea => {
-                    self.result.raw_extensions.insert("plotArea".into(), raw);
-                }
-                ExtLstDest::ChartSpace => {
-                    self.result.raw_extensions.insert("chartSpace".into(), raw);
+        if done {
+            if let Some(w) = self.ext_writer.take() {
+                let raw = w.into_inner().into_inner();
+                match self.ext_dest {
+                    ExtLstDest::Series => self.ser_raw_ext = Some(raw),
+                    ExtLstDest::Axis => self.ax_raw_ext = Some(raw),
+                    ExtLstDest::TypeGroup => self.group_raw_ext = Some(raw),
+                    ExtLstDest::Chart => {
+                        self.result.raw_extensions.insert("chart".into(), raw);
+                    }
+                    ExtLstDest::PlotArea => {
+                        self.result.raw_extensions.insert("plotArea".into(), raw);
+                    }
+                    ExtLstDest::ChartSpace => {
+                        self.result.raw_extensions.insert("chartSpace".into(), raw);
+                    }
                 }
             }
         }
-    }
     }
 
     fn on_start(&mut self, e: &BytesStart) {
@@ -582,661 +582,690 @@ impl ChartParser {
         let deepen_sp_pr = self.in_sp_pr;
 
         match tag {
-        b"chartSpace" => self.in_chart_space = true,
-        b"pivotSource" if self.in_chart_space && !self.in_chart => {
-            self.in_pivot_source = true;
-            self.result.pivot_source = Some(crate::PivotSource::default());
-        }
-        b"name" if self.in_pivot_source => self.in_pivot_name = true,
-        b"fmtId" if self.in_pivot_source => {
-            if let Some(source) = self.result.pivot_source.as_mut() {
-                source.format_id = get_val_attr(e).and_then(|value| value.parse().ok()).unwrap_or(0);
+            b"chartSpace" => self.in_chart_space = true,
+            b"pivotSource" if self.in_chart_space && !self.in_chart => {
+                self.in_pivot_source = true;
+                self.result.pivot_source = Some(crate::PivotSource::default());
             }
-        }
-        b"chart" if !self.in_chart => self.in_chart = true,
-        b"plotArea" if self.in_chart => self.in_plot_area = true,
-        b"title"
-            if self.in_chart
-                && !self.in_plot_area
-                && !self.in_chart_title
-                && !self.in_cat_ax
-                && !self.in_val_ax
-                && !self.in_ser_ax =>
-        {
-            self.in_chart_title = true;
-            self.title_depth = 1;
-            self.title_text.clear();
-        }
-        b"tx" if self.in_chart_title && self.title_depth == 1 => self.in_title_tx = true,
-        b"rich" if self.in_title_tx => self.in_title_rich = true,
-        b"p" if self.in_title_rich => self.in_title_p = true,
-        b"r" if self.in_title_p => self.in_title_r = true,
-        b"t" if self.in_title_r => self.in_title_t = true,
-        b"strRef" if self.in_title_tx => self.in_title_str_ref = true,
-        b"f" if self.in_title_str_ref => self.in_title_str_ref_f = true,
-        // View 3D
-        b"view3D" if self.in_chart && !self.in_plot_area => {
-            self.in_view_3d = true;
-            self.view_3d = View3D::default();
-        }
-        // Chart type elements in plotArea
-        b"barChart" | b"bar3DChart" | b"lineChart" | b"line3DChart" | b"pieChart"
-        | b"pie3DChart" | b"doughnutChart" | b"areaChart" | b"area3DChart"
-        | b"scatterChart" | b"bubbleChart" | b"radarChart" | b"stockChart"
-        | b"surfaceChart" | b"surface3DChart" | b"ofPieChart"
-            if self.in_plot_area && !self.in_chart_type_element =>
-        {
-            self.in_chart_type_element = true;
-            let tag_str = std::str::from_utf8(tag).unwrap_or("unknown");
-            self.chart_type_tag = Some(tag_str.to_string());
-            self.bar_dir = None;
-            self.grouping = None;
-            self.scatter_style = None;
-            self.group_series.clear();
-            self.group_data_labels = None;
-            self.group_axis_ids.clear();
-            self.group_raw_ext = None;
-        }
-        // Layout
-        b"layout" if self.in_plot_area && !self.in_chart_type_element => {
-            self.in_layout = true;
-            self.had_manual_layout = false;
-        }
-        b"manualLayout" if self.in_layout => {
-            self.in_manual_layout = true;
-            self.had_manual_layout = true;
-            self.manual_layout = ManualLayout::default();
-        }
-        // Data table
-        b"dTable" if self.in_plot_area && !self.in_chart_type_element => {
-            self.in_d_table = true;
-            self.d_table = ChartDataTable::default();
-        }
-        // Data labels (chart-level or series-level)
-        b"dLbls" if self.in_chart_type_element && !self.in_dlbls => {
-            self.in_dlbls = true;
-            self.dlbls = DataLabels::default();
-        }
-        b"separator" if self.in_dlbls => self.in_dlbls_separator = true,
-        b"numFmt" if self.in_dlbls => {
-            self.dlbls.number_format = Some(parse_num_fmt(e));
-        }
-        // Chart lines and up-down bars
-        b"dropLines" if self.in_chart_type_element && !self.in_ser => {
-            self.in_drop_lines = true;
-        }
-        b"hiLowLines" if self.in_chart_type_element && !self.in_ser => {
-            self.in_hi_low_lines = true;
-        }
-        b"serLines" if self.in_chart_type_element && !self.in_ser => {
-            self.in_ser_lines = true;
-        }
-        b"upDownBars" if self.in_chart_type_element && !self.in_ser => {
-            self.in_up_down_bars = true;
-            self.up_down_bars_gap_width = None;
-            self.up_bars_sp = None;
-            self.down_bars_sp = None;
-            self.had_up_bars = false;
-            self.had_down_bars = false;
-        }
-        b"upBars" if self.in_up_down_bars => {
-            self.in_up_bars = true;
-            self.had_up_bars = true;
-        }
-        b"downBars" if self.in_up_down_bars => {
-            self.in_down_bars = true;
-            self.had_down_bars = true;
-        }
-        b"leaderLines" if self.in_dlbls => self.in_leader_lines = true,
-        b"ser" if self.in_chart_type_element => {
-            self.in_ser = true;
-            self.ser_name = None;
-            self.ser_val_formula = None;
-            self.ser_val_cache.clear();
-            self.ser_cat_formula = None;
-            self.ser_smooth = None;
-            self.ser_explosion = None;
-            self.ser_data_labels = None;
-            self.ser_marker = None;
-            self.ser_trendline = None;
-            self.ser_error_bars = None;
-            self.ser_data_points.clear();
-            self.ser_shape_properties = None;
-            self.ser_raw_ext = None;
-            self.ser_invert_if_negative = None;
-        }
-        b"tx" if self.in_ser => self.in_ser_tx = true,
-        b"strRef" if self.in_ser_tx => self.in_ser_tx_str_ref = true,
-        b"f" if self.in_ser_tx_str_ref => self.in_ser_tx_str_ref_f = true,
-        b"v" if self.in_ser_tx && !self.in_ser_tx_str_ref => self.in_ser_tx_v = true,
-        // Data points
-        b"dPt" if self.in_ser => {
-            self.in_dpt = true;
-            self.dpt_index = 0;
-            self.dpt_explosion = None;
-            self.dpt_marker = None;
-            self.dpt_shape_properties = None;
-        }
-        // Trendline
-        b"trendline" if self.in_ser => {
-            self.in_trendline = true;
-            self.trendline_type = None;
-            self.trendline_name = None;
-            self.trendline_order = None;
-            self.trendline_period = None;
-            self.trendline_forward = None;
-            self.trendline_backward = None;
-            self.trendline_intercept = None;
-            self.trendline_disp_r_sqr = None;
-            self.trendline_disp_eq = None;
-        }
-        b"name" if self.in_trendline => self.in_trendline_name = true,
-        // Error bars
-        b"errBars" if self.in_ser => {
-            self.in_err_bars = true;
-            self.err_dir = None;
-            self.err_bar_type = None;
-            self.err_val_type = None;
-            self.err_val = None;
-            self.err_no_end_cap = None;
-        }
-        // Marker (series or data point level)
-        b"marker" if self.in_ser && !self.in_dlbls && !self.in_trendline && !self.in_err_bars => {
-            self.in_marker = true;
-            self.marker_symbol = None;
-            self.marker_size = None;
-        }
-        b"val" if self.in_err_bars => self.err_val = get_val_f64(e),
-        b"val" if self.in_ser && !self.in_err_bars => self.in_ser_val = true,
-        b"yVal" if self.in_ser => self.in_ser_yval = true,
-        b"numRef" if self.in_ser_val || self.in_ser_yval => self.in_ser_val_num_ref = true,
-        b"f" if self.in_ser_val_num_ref => self.in_ser_val_num_ref_f = true,
-        b"numCache" if self.in_ser_val_num_ref => self.in_ser_val_num_cache = true,
-        b"pt" if self.in_ser_val_num_cache => self.in_ser_val_pt = true,
-        b"v" if self.in_ser_val_pt => self.in_ser_val_pt_v = true,
-        b"cat" if self.in_ser => self.in_ser_cat = true,
-        b"xVal" if self.in_ser => self.in_ser_xval = true,
-        b"strRef" | b"numRef" if self.in_ser_cat || self.in_ser_xval => {
-            self.in_ser_cat_ref = true;
-        }
-        b"f" if self.in_ser_cat_ref => self.in_ser_cat_ref_f = true,
-        // Axis elements
-        b"catAx" | b"dateAx" if self.in_plot_area => {
-            if tag == b"catAx" {
-            } else {
+            b"name" if self.in_pivot_source => self.in_pivot_name = true,
+            b"fmtId" if self.in_pivot_source => {
+                if let Some(source) = self.result.pivot_source.as_mut() {
+                    source.format_id = get_val_attr(e)
+                        .and_then(|value| value.parse().ok())
+                        .unwrap_or(0);
+                }
             }
-            self.in_cat_ax = true;
-            self.is_date_ax = tag == b"dateAx";
-            self.ax_title_text.clear();
-            self.ax_min = None;
-            self.ax_max = None;
-            self.ax_number_format = None;
-            self.ax_major_gridlines = false;
-            self.ax_minor_gridlines = false;
-            self.in_ax_major_gridlines = false;
-            self.in_ax_minor_gridlines = false;
-            self.ax_major_gridlines_shape_properties = None;
-            self.ax_minor_gridlines_shape_properties = None;
-            self.ax_major_tick_mark = None;
-            self.ax_minor_tick_mark = None;
-            self.ax_label_position = None;
-            self.ax_delete = None;
-            self.ax_crosses = None;
-            self.ax_cross_between = None;
-            self.ax_position = None;
-            self.ax_major_unit = None;
-            self.ax_minor_unit = None;
-            self.ax_shape_properties = None;
-            self.ax_raw_ext = None;
-            self.ax_id = None;
-            self.ax_cross_id = None;
-        }
-        b"valAx" if self.in_plot_area => {
-            self.in_val_ax = true;
-            self.ax_title_text.clear();
-            self.ax_min = None;
-            self.ax_max = None;
-            self.ax_number_format = None;
-            self.ax_major_gridlines = false;
-            self.ax_minor_gridlines = false;
-            self.in_ax_major_gridlines = false;
-            self.in_ax_minor_gridlines = false;
-            self.ax_major_gridlines_shape_properties = None;
-            self.ax_minor_gridlines_shape_properties = None;
-            self.ax_major_tick_mark = None;
-            self.ax_minor_tick_mark = None;
-            self.ax_label_position = None;
-            self.ax_delete = None;
-            self.ax_crosses = None;
-            self.ax_cross_between = None;
-            self.ax_position = None;
-            self.ax_major_unit = None;
-            self.ax_minor_unit = None;
-            self.ax_shape_properties = None;
-            self.ax_raw_ext = None;
-            self.ax_id = None;
-            self.ax_cross_id = None;
-        }
-        b"serAx" if self.in_plot_area => {
-            self.in_ser_ax = true;
-            self.ax_title_text.clear();
-            self.ax_min = None;
-            self.ax_max = None;
-            self.ax_number_format = None;
-            self.ax_major_gridlines = false;
-            self.ax_minor_gridlines = false;
-            self.in_ax_major_gridlines = false;
-            self.in_ax_minor_gridlines = false;
-            self.ax_major_gridlines_shape_properties = None;
-            self.ax_minor_gridlines_shape_properties = None;
-            self.ax_major_tick_mark = None;
-            self.ax_minor_tick_mark = None;
-            self.ax_label_position = None;
-            self.ax_delete = None;
-            self.ax_crosses = None;
-            self.ax_cross_between = None;
-            self.ax_position = None;
-            self.ax_major_unit = None;
-            self.ax_minor_unit = None;
-            self.ax_shape_properties = None;
-            self.ax_raw_ext = None;
-            self.ax_id = None;
-            self.ax_cross_id = None;
-        }
-        b"title" if self.in_cat_ax || self.in_val_ax || self.in_ser_ax => self.in_ax_title = true,
-        b"tx" if self.in_ax_title => self.in_ax_title_tx = true,
-        b"rich" if self.in_ax_title_tx => self.in_ax_title_rich = true,
-        b"p" if self.in_ax_title_rich => self.in_ax_title_p = true,
-        b"r" if self.in_ax_title_p => self.in_ax_title_r = true,
-        b"t" if self.in_ax_title_r => self.in_ax_title_t = true,
-        b"scaling" if self.in_cat_ax || self.in_val_ax || self.in_ser_ax => {
-            self.in_ax_scaling = true;
-        }
-        b"majorGridlines" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_major_gridlines = true;
-            self.in_ax_major_gridlines = true;
-        }
-        b"minorGridlines" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_minor_gridlines = true;
-            self.in_ax_minor_gridlines = true;
-        }
-        b"numFmt"
-            if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title && !self.in_dlbls =>
-        {
-            self.ax_number_format = Some(parse_num_fmt(e));
-        }
-        // Legend
-        b"legend" if self.in_chart && !self.in_plot_area => {
-            self.in_legend = true;
-            self.legend_pos = None;
-        }
-        b"spPr" if !self.in_sp_pr => {
-            self.in_sp_pr = true;
-            self.sp_pr_depth = 1;
-            self.sp_solid_fill = None;
-            self.sp_no_fill = false;
-            self.sp_line = None;
-            self.in_sp_ln = false;
-            self.sp_ln_width = None;
-            self.sp_ln_solid_fill = None;
-            self.sp_ln_no_fill = false;
-            self.sp_ln_dash = None;
-            if self.in_drop_lines {
-                self.sp_pr_context = SpPrContext::DropLines;
-            } else if self.in_hi_low_lines {
-                self.sp_pr_context = SpPrContext::HiLowLines;
-            } else if self.in_ser_lines {
-                self.sp_pr_context = SpPrContext::SerLines;
-            } else if self.in_up_bars {
-                self.sp_pr_context = SpPrContext::UpBars;
-            } else if self.in_down_bars {
-                self.sp_pr_context = SpPrContext::DownBars;
-            } else if self.in_leader_lines {
-                self.sp_pr_context = SpPrContext::LeaderLines;
-            } else if self.in_dpt && !self.in_marker && !self.in_dlbls {
-                self.sp_pr_context = SpPrContext::DataPoint;
-            } else if self.in_ser
-                && !self.in_dpt
-                && !self.in_trendline
-                && !self.in_err_bars
-                && !self.in_marker
-                && !self.in_dlbls
+            b"chart" if !self.in_chart => self.in_chart = true,
+            b"plotArea" if self.in_chart => self.in_plot_area = true,
+            b"title"
+                if self.in_chart
+                    && !self.in_plot_area
+                    && !self.in_chart_title
+                    && !self.in_cat_ax
+                    && !self.in_val_ax
+                    && !self.in_ser_ax =>
             {
-                self.sp_pr_context = SpPrContext::Series;
-            } else if self.in_ax_major_gridlines {
-                self.sp_pr_context = SpPrContext::MajorGridlines;
-            } else if self.in_ax_minor_gridlines {
-                self.sp_pr_context = SpPrContext::MinorGridlines;
-            } else if self.in_cat_ax || self.in_ser_ax {
-                self.sp_pr_context = SpPrContext::CatAxis;
-            } else if self.in_val_ax {
-                self.sp_pr_context = SpPrContext::ValAxis;
-            } else if self.in_legend {
-                self.sp_pr_context = SpPrContext::Legend;
-            } else if self.in_chart_space && !self.in_chart && !self.in_plot_area {
-                self.sp_pr_context = SpPrContext::ChartSpace;
-            } else {
-                self.sp_pr_context = SpPrContext::None;
+                self.in_chart_title = true;
+                self.title_depth = 1;
+                self.title_text.clear();
             }
-        }
-        b"ln" if self.in_sp_pr => {
-            self.in_sp_ln = true;
-            self.sp_ln_width = None;
-            self.sp_ln_solid_fill = None;
-            self.sp_ln_no_fill = false;
-            self.sp_ln_dash = None;
-            for attr in e.attributes().flatten() {
-                if attr.key.local_name().as_ref() == b"w" {
-                    self.sp_ln_width = attr
-                        .unescape_value()
-                        .ok()
-                        .and_then(|s| s.parse::<i64>().ok());
+            b"tx" if self.in_chart_title && self.title_depth == 1 => self.in_title_tx = true,
+            b"rich" if self.in_title_tx => self.in_title_rich = true,
+            b"p" if self.in_title_rich => self.in_title_p = true,
+            b"r" if self.in_title_p => self.in_title_r = true,
+            b"t" if self.in_title_r => self.in_title_t = true,
+            b"strRef" if self.in_title_tx => self.in_title_str_ref = true,
+            b"f" if self.in_title_str_ref => self.in_title_str_ref_f = true,
+            // View 3D
+            b"view3D" if self.in_chart && !self.in_plot_area => {
+                self.in_view_3d = true;
+                self.view_3d = View3D::default();
+            }
+            // Chart type elements in plotArea
+            b"barChart" | b"bar3DChart" | b"lineChart" | b"line3DChart" | b"pieChart"
+            | b"pie3DChart" | b"doughnutChart" | b"areaChart" | b"area3DChart"
+            | b"scatterChart" | b"bubbleChart" | b"radarChart" | b"stockChart"
+            | b"surfaceChart" | b"surface3DChart" | b"ofPieChart"
+                if self.in_plot_area && !self.in_chart_type_element =>
+            {
+                self.in_chart_type_element = true;
+                let tag_str = std::str::from_utf8(tag).unwrap_or("unknown");
+                self.chart_type_tag = Some(tag_str.to_string());
+                self.bar_dir = None;
+                self.grouping = None;
+                self.scatter_style = None;
+                self.group_series.clear();
+                self.group_data_labels = None;
+                self.group_axis_ids.clear();
+                self.group_raw_ext = None;
+            }
+            // Layout
+            b"layout" if self.in_plot_area && !self.in_chart_type_element => {
+                self.in_layout = true;
+                self.had_manual_layout = false;
+            }
+            b"manualLayout" if self.in_layout => {
+                self.in_manual_layout = true;
+                self.had_manual_layout = true;
+                self.manual_layout = ManualLayout::default();
+            }
+            // Data table
+            b"dTable" if self.in_plot_area && !self.in_chart_type_element => {
+                self.in_d_table = true;
+                self.d_table = ChartDataTable::default();
+            }
+            // Data labels (chart-level or series-level)
+            b"dLbls" if self.in_chart_type_element && !self.in_dlbls => {
+                self.in_dlbls = true;
+                self.dlbls = DataLabels::default();
+            }
+            b"separator" if self.in_dlbls => self.in_dlbls_separator = true,
+            b"numFmt" if self.in_dlbls => {
+                self.dlbls.number_format = Some(parse_num_fmt(e));
+            }
+            // Chart lines and up-down bars
+            b"dropLines" if self.in_chart_type_element && !self.in_ser => {
+                self.in_drop_lines = true;
+            }
+            b"hiLowLines" if self.in_chart_type_element && !self.in_ser => {
+                self.in_hi_low_lines = true;
+            }
+            b"serLines" if self.in_chart_type_element && !self.in_ser => {
+                self.in_ser_lines = true;
+            }
+            b"upDownBars" if self.in_chart_type_element && !self.in_ser => {
+                self.in_up_down_bars = true;
+                self.up_down_bars_gap_width = None;
+                self.up_bars_sp = None;
+                self.down_bars_sp = None;
+                self.had_up_bars = false;
+                self.had_down_bars = false;
+            }
+            b"upBars" if self.in_up_down_bars => {
+                self.in_up_bars = true;
+                self.had_up_bars = true;
+            }
+            b"downBars" if self.in_up_down_bars => {
+                self.in_down_bars = true;
+                self.had_down_bars = true;
+            }
+            b"leaderLines" if self.in_dlbls => self.in_leader_lines = true,
+            b"ser" if self.in_chart_type_element => {
+                self.in_ser = true;
+                self.ser_name = None;
+                self.ser_val_formula = None;
+                self.ser_val_cache.clear();
+                self.ser_cat_formula = None;
+                self.ser_smooth = None;
+                self.ser_explosion = None;
+                self.ser_data_labels = None;
+                self.ser_marker = None;
+                self.ser_trendline = None;
+                self.ser_error_bars = None;
+                self.ser_data_points.clear();
+                self.ser_shape_properties = None;
+                self.ser_raw_ext = None;
+                self.ser_invert_if_negative = None;
+            }
+            b"tx" if self.in_ser => self.in_ser_tx = true,
+            b"strRef" if self.in_ser_tx => self.in_ser_tx_str_ref = true,
+            b"f" if self.in_ser_tx_str_ref => self.in_ser_tx_str_ref_f = true,
+            b"v" if self.in_ser_tx && !self.in_ser_tx_str_ref => self.in_ser_tx_v = true,
+            // Data points
+            b"dPt" if self.in_ser => {
+                self.in_dpt = true;
+                self.dpt_index = 0;
+                self.dpt_explosion = None;
+                self.dpt_marker = None;
+                self.dpt_shape_properties = None;
+            }
+            // Trendline
+            b"trendline" if self.in_ser => {
+                self.in_trendline = true;
+                self.trendline_type = None;
+                self.trendline_name = None;
+                self.trendline_order = None;
+                self.trendline_period = None;
+                self.trendline_forward = None;
+                self.trendline_backward = None;
+                self.trendline_intercept = None;
+                self.trendline_disp_r_sqr = None;
+                self.trendline_disp_eq = None;
+            }
+            b"name" if self.in_trendline => self.in_trendline_name = true,
+            // Error bars
+            b"errBars" if self.in_ser => {
+                self.in_err_bars = true;
+                self.err_dir = None;
+                self.err_bar_type = None;
+                self.err_val_type = None;
+                self.err_val = None;
+                self.err_no_end_cap = None;
+            }
+            // Marker (series or data point level)
+            b"marker"
+                if self.in_ser && !self.in_dlbls && !self.in_trendline && !self.in_err_bars =>
+            {
+                self.in_marker = true;
+                self.marker_symbol = None;
+                self.marker_size = None;
+            }
+            b"val" if self.in_err_bars => self.err_val = get_val_f64(e),
+            b"val" if self.in_ser && !self.in_err_bars => self.in_ser_val = true,
+            b"yVal" if self.in_ser => self.in_ser_yval = true,
+            b"numRef" if self.in_ser_val || self.in_ser_yval => self.in_ser_val_num_ref = true,
+            b"f" if self.in_ser_val_num_ref => self.in_ser_val_num_ref_f = true,
+            b"numCache" if self.in_ser_val_num_ref => self.in_ser_val_num_cache = true,
+            b"pt" if self.in_ser_val_num_cache => self.in_ser_val_pt = true,
+            b"v" if self.in_ser_val_pt => self.in_ser_val_pt_v = true,
+            b"cat" if self.in_ser => self.in_ser_cat = true,
+            b"xVal" if self.in_ser => self.in_ser_xval = true,
+            b"strRef" | b"numRef" if self.in_ser_cat || self.in_ser_xval => {
+                self.in_ser_cat_ref = true;
+            }
+            b"f" if self.in_ser_cat_ref => self.in_ser_cat_ref_f = true,
+            // Axis elements
+            b"catAx" | b"dateAx" if self.in_plot_area => {
+                self.in_cat_ax = true;
+                self.is_date_ax = tag == b"dateAx";
+                self.ax_title_text.clear();
+                self.ax_min = None;
+                self.ax_max = None;
+                self.ax_number_format = None;
+                self.ax_major_gridlines = false;
+                self.ax_minor_gridlines = false;
+                self.in_ax_major_gridlines = false;
+                self.in_ax_minor_gridlines = false;
+                self.ax_major_gridlines_shape_properties = None;
+                self.ax_minor_gridlines_shape_properties = None;
+                self.ax_major_tick_mark = None;
+                self.ax_minor_tick_mark = None;
+                self.ax_label_position = None;
+                self.ax_delete = None;
+                self.ax_crosses = None;
+                self.ax_cross_between = None;
+                self.ax_position = None;
+                self.ax_major_unit = None;
+                self.ax_minor_unit = None;
+                self.ax_shape_properties = None;
+                self.ax_raw_ext = None;
+                self.ax_id = None;
+                self.ax_cross_id = None;
+            }
+            b"valAx" if self.in_plot_area => {
+                self.in_val_ax = true;
+                self.ax_title_text.clear();
+                self.ax_min = None;
+                self.ax_max = None;
+                self.ax_number_format = None;
+                self.ax_major_gridlines = false;
+                self.ax_minor_gridlines = false;
+                self.in_ax_major_gridlines = false;
+                self.in_ax_minor_gridlines = false;
+                self.ax_major_gridlines_shape_properties = None;
+                self.ax_minor_gridlines_shape_properties = None;
+                self.ax_major_tick_mark = None;
+                self.ax_minor_tick_mark = None;
+                self.ax_label_position = None;
+                self.ax_delete = None;
+                self.ax_crosses = None;
+                self.ax_cross_between = None;
+                self.ax_position = None;
+                self.ax_major_unit = None;
+                self.ax_minor_unit = None;
+                self.ax_shape_properties = None;
+                self.ax_raw_ext = None;
+                self.ax_id = None;
+                self.ax_cross_id = None;
+            }
+            b"serAx" if self.in_plot_area => {
+                self.in_ser_ax = true;
+                self.ax_title_text.clear();
+                self.ax_min = None;
+                self.ax_max = None;
+                self.ax_number_format = None;
+                self.ax_major_gridlines = false;
+                self.ax_minor_gridlines = false;
+                self.in_ax_major_gridlines = false;
+                self.in_ax_minor_gridlines = false;
+                self.ax_major_gridlines_shape_properties = None;
+                self.ax_minor_gridlines_shape_properties = None;
+                self.ax_major_tick_mark = None;
+                self.ax_minor_tick_mark = None;
+                self.ax_label_position = None;
+                self.ax_delete = None;
+                self.ax_crosses = None;
+                self.ax_cross_between = None;
+                self.ax_position = None;
+                self.ax_major_unit = None;
+                self.ax_minor_unit = None;
+                self.ax_shape_properties = None;
+                self.ax_raw_ext = None;
+                self.ax_id = None;
+                self.ax_cross_id = None;
+            }
+            b"title" if self.in_cat_ax || self.in_val_ax || self.in_ser_ax => {
+                self.in_ax_title = true
+            }
+            b"tx" if self.in_ax_title => self.in_ax_title_tx = true,
+            b"rich" if self.in_ax_title_tx => self.in_ax_title_rich = true,
+            b"p" if self.in_ax_title_rich => self.in_ax_title_p = true,
+            b"r" if self.in_ax_title_p => self.in_ax_title_r = true,
+            b"t" if self.in_ax_title_r => self.in_ax_title_t = true,
+            b"scaling" if self.in_cat_ax || self.in_val_ax || self.in_ser_ax => {
+                self.in_ax_scaling = true;
+            }
+            b"majorGridlines"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_major_gridlines = true;
+                self.in_ax_major_gridlines = true;
+            }
+            b"minorGridlines"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_minor_gridlines = true;
+                self.in_ax_minor_gridlines = true;
+            }
+            b"numFmt"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax)
+                    && !self.in_ax_title
+                    && !self.in_dlbls =>
+            {
+                self.ax_number_format = Some(parse_num_fmt(e));
+            }
+            // Legend
+            b"legend" if self.in_chart && !self.in_plot_area => {
+                self.in_legend = true;
+                self.legend_pos = None;
+            }
+            b"spPr" if !self.in_sp_pr => {
+                self.in_sp_pr = true;
+                self.sp_pr_depth = 1;
+                self.sp_solid_fill = None;
+                self.sp_no_fill = false;
+                self.sp_line = None;
+                self.in_sp_ln = false;
+                self.sp_ln_width = None;
+                self.sp_ln_solid_fill = None;
+                self.sp_ln_no_fill = false;
+                self.sp_ln_dash = None;
+                if self.in_drop_lines {
+                    self.sp_pr_context = SpPrContext::DropLines;
+                } else if self.in_hi_low_lines {
+                    self.sp_pr_context = SpPrContext::HiLowLines;
+                } else if self.in_ser_lines {
+                    self.sp_pr_context = SpPrContext::SerLines;
+                } else if self.in_up_bars {
+                    self.sp_pr_context = SpPrContext::UpBars;
+                } else if self.in_down_bars {
+                    self.sp_pr_context = SpPrContext::DownBars;
+                } else if self.in_leader_lines {
+                    self.sp_pr_context = SpPrContext::LeaderLines;
+                } else if self.in_dpt && !self.in_marker && !self.in_dlbls {
+                    self.sp_pr_context = SpPrContext::DataPoint;
+                } else if self.in_ser
+                    && !self.in_dpt
+                    && !self.in_trendline
+                    && !self.in_err_bars
+                    && !self.in_marker
+                    && !self.in_dlbls
+                {
+                    self.sp_pr_context = SpPrContext::Series;
+                } else if self.in_ax_major_gridlines {
+                    self.sp_pr_context = SpPrContext::MajorGridlines;
+                } else if self.in_ax_minor_gridlines {
+                    self.sp_pr_context = SpPrContext::MinorGridlines;
+                } else if self.in_cat_ax || self.in_ser_ax {
+                    self.sp_pr_context = SpPrContext::CatAxis;
+                } else if self.in_val_ax {
+                    self.sp_pr_context = SpPrContext::ValAxis;
+                } else if self.in_legend {
+                    self.sp_pr_context = SpPrContext::Legend;
+                } else if self.in_chart_space && !self.in_chart && !self.in_plot_area {
+                    self.sp_pr_context = SpPrContext::ChartSpace;
+                } else {
+                    self.sp_pr_context = SpPrContext::None;
                 }
             }
-        }
-        b"extLst" => {
-            self.ext_dest = if self.in_ser {
-                ExtLstDest::Series
-            } else if self.in_cat_ax || self.in_val_ax || self.in_ser_ax {
-                ExtLstDest::Axis
-            } else if self.in_chart_type_element {
-                ExtLstDest::TypeGroup
-            } else if self.in_chart && !self.in_plot_area {
-                ExtLstDest::Chart
-            } else if self.in_plot_area {
-                ExtLstDest::PlotArea
-            } else {
-                ExtLstDest::ChartSpace
-            };
-            let mut w = Writer::new(Cursor::new(Vec::new()));
-            let _ = w.write_event(Event::Start(e.to_owned()));
-            self.ext_depth = 1;
-            self.ext_writer = Some(w);
-        }
-        // Handling merged from the former separate arm for empty
-        // elements, which a self-closing element no longer reaches.
-        b"barDir" if self.in_chart_type_element && !self.in_ser => {
-            for attr in e.attributes().flatten() {
-                if attr.key.local_name().as_ref() == b"val" {
-                    self.bar_dir = attr.unescape_value().ok().map(|s| s.to_string());
-                }
-            }
-        }
-        b"grouping" if self.in_chart_type_element && !self.in_ser => {
-            for attr in e.attributes().flatten() {
-                if attr.key.local_name().as_ref() == b"val" {
-                    self.grouping = attr.unescape_value().ok().map(|s| s.to_string());
-                }
-            }
-        }
-        b"scatterStyle" if self.in_chart_type_element && !self.in_ser => {
-            for attr in e.attributes().flatten() {
-                if attr.key.local_name().as_ref() == b"val" {
-                    self.scatter_style = attr.unescape_value().ok().map(|s| s.to_string());
-                }
-            }
-        }
-        b"radarStyle" if self.in_chart_type_element && !self.in_ser => {
-            self.radar_style = get_val_attr(e);
-        }
-        b"firstSliceAng" if self.in_chart_type_element && !self.in_ser => {
-            self.first_slice_angle = get_val_u32(e);
-        }
-        b"holeSize" if self.in_chart_type_element && !self.in_ser => {
-            self.hole_size = get_val_u32(e);
-        }
-        b"bubbleScale" if self.in_chart_type_element && !self.in_ser => {
-            self.bubble_scale = get_val_u32(e);
-        }
-        b"showNegBubbles" if self.in_chart_type_element && !self.in_ser => {
-            self.show_negative_bubbles = get_val_bool(e);
-        }
-        b"wireframe" if self.in_chart_type_element && !self.in_ser => {
-            self.wireframe = get_val_bool(e);
-        }
-        b"legendPos" if self.in_legend => {
-            for attr in e.attributes().flatten() {
-                if attr.key.local_name().as_ref() == b"val" {
-                    if let Ok(val) = attr.unescape_value() {
-                        self.legend_pos = Some(match val.as_ref() {
-                            "b" => LegendPosition::Bottom,
-                            "t" => LegendPosition::Top,
-                            "l" => LegendPosition::Left,
-                            "r" => LegendPosition::Right,
-                            "tr" => LegendPosition::TopRight,
-                            _ => LegendPosition::Right,
-                        });
+            b"ln" if self.in_sp_pr => {
+                self.in_sp_ln = true;
+                self.sp_ln_width = None;
+                self.sp_ln_solid_fill = None;
+                self.sp_ln_no_fill = false;
+                self.sp_ln_dash = None;
+                for attr in e.attributes().flatten() {
+                    if attr.key.local_name().as_ref() == b"w" {
+                        self.sp_ln_width = attr
+                            .unescape_value()
+                            .ok()
+                            .and_then(|s| s.parse::<i64>().ok());
                     }
                 }
             }
-        }
-        b"min" if self.in_ax_scaling => {
-            for attr in e.attributes().flatten() {
-                if attr.key.local_name().as_ref() == b"val" {
-                    self.ax_min = attr
-                        .unescape_value()
-                        .ok()
-                        .and_then(|s| s.parse::<f64>().ok());
+            b"extLst" => {
+                self.ext_dest = if self.in_ser {
+                    ExtLstDest::Series
+                } else if self.in_cat_ax || self.in_val_ax || self.in_ser_ax {
+                    ExtLstDest::Axis
+                } else if self.in_chart_type_element {
+                    ExtLstDest::TypeGroup
+                } else if self.in_chart && !self.in_plot_area {
+                    ExtLstDest::Chart
+                } else if self.in_plot_area {
+                    ExtLstDest::PlotArea
+                } else {
+                    ExtLstDest::ChartSpace
+                };
+                let mut w = Writer::new(Cursor::new(Vec::new()));
+                let _ = w.write_event(Event::Start(e.to_owned()));
+                self.ext_depth = 1;
+                self.ext_writer = Some(w);
+            }
+            // Handling merged from the former separate arm for empty
+            // elements, which a self-closing element no longer reaches.
+            b"barDir" if self.in_chart_type_element && !self.in_ser => {
+                for attr in e.attributes().flatten() {
+                    if attr.key.local_name().as_ref() == b"val" {
+                        self.bar_dir = attr.unescape_value().ok().map(|s| s.to_string());
+                    }
                 }
             }
-        }
-        b"max" if self.in_ax_scaling => {
-            for attr in e.attributes().flatten() {
-                if attr.key.local_name().as_ref() == b"val" {
-                    self.ax_max = attr
-                        .unescape_value()
-                        .ok()
-                        .and_then(|s| s.parse::<f64>().ok());
+            b"grouping" if self.in_chart_type_element && !self.in_ser => {
+                for attr in e.attributes().flatten() {
+                    if attr.key.local_name().as_ref() == b"val" {
+                        self.grouping = attr.unescape_value().ok().map(|s| s.to_string());
+                    }
                 }
             }
-        }
-        // Data label children
-        b"showLegendKey" if self.in_dlbls => {
-            self.dlbls.show_legend_key = get_val_bool(e);
-        }
-        b"showVal" if self.in_dlbls => self.dlbls.show_value = get_val_bool(e),
-        b"showCatName" if self.in_dlbls => {
-            self.dlbls.show_category_name = get_val_bool(e);
-        }
-        b"showSerName" if self.in_dlbls => {
-            self.dlbls.show_series_name = get_val_bool(e);
-        }
-        b"showPercent" if self.in_dlbls => self.dlbls.show_percent = get_val_bool(e),
-        b"showBubbleSize" if self.in_dlbls => {
-            self.dlbls.show_bubble_size = get_val_bool(e);
-        }
-        b"dLblPos" if self.in_dlbls => {
-            self.dlbls.position =
-                get_val_attr(e).and_then(|s| parse_data_label_position(&s));
-        }
-        b"showLeaderLines" if self.in_dlbls => {
-            self.dlbls.show_leader_lines = get_val_bool(e);
-        }
-        // Data point children
-        b"idx" if self.in_dpt => self.dpt_index = get_val_u32(e).unwrap_or(0),
-        b"explosion" if self.in_dpt => self.dpt_explosion = get_val_u32(e),
-        b"explosion" if self.in_ser && !self.in_dpt => self.ser_explosion = get_val_u32(e),
-        // Marker children
-        b"symbol" if self.in_marker => {
-            self.marker_symbol = get_val_attr(e).and_then(|s| parse_marker_symbol(&s));
-        }
-        b"size" if self.in_marker => self.marker_size = get_val_u8(e),
-        // Trendline children
-        b"trendlineType" if self.in_trendline => {
-            self.trendline_type = get_val_attr(e).and_then(|s| parse_trendline_type(&s));
-        }
-        b"order" if self.in_trendline => self.trendline_order = get_val_u32(e),
-        b"period" if self.in_trendline => self.trendline_period = get_val_u32(e),
-        b"forward" if self.in_trendline => self.trendline_forward = get_val_f64(e),
-        b"backward" if self.in_trendline => self.trendline_backward = get_val_f64(e),
-        b"intercept" if self.in_trendline => self.trendline_intercept = get_val_f64(e),
-        b"dispRSqr" if self.in_trendline => {
-            self.trendline_disp_r_sqr = get_val_bool(e);
-        }
-        b"dispEq" if self.in_trendline => self.trendline_disp_eq = get_val_bool(e),
-        // Error bar children
-        b"errDir" if self.in_err_bars => {
-            self.err_dir = get_val_attr(e).and_then(|s| match s.as_str() {
-                "x" => Some(ErrorBarDirection::X),
-                "y" => Some(ErrorBarDirection::Y),
-                _ => None,
-            });
-        }
-        b"errBarType" if self.in_err_bars => {
-            self.err_bar_type = get_val_attr(e).and_then(|s| match s.as_str() {
-                "both" => Some(ErrorBarType::Both),
-                "minus" => Some(ErrorBarType::Minus),
-                "plus" => Some(ErrorBarType::Plus),
-                _ => None,
-            });
-        }
-        b"errValType" if self.in_err_bars => {
-            self.err_val_type = get_val_attr(e).and_then(|s| match s.as_str() {
-                "cust" => Some(ErrorValueType::Custom),
-                "fixedVal" => Some(ErrorValueType::FixedValue),
-                "percentage" => Some(ErrorValueType::Percentage),
-                "stdDev" => Some(ErrorValueType::StandardDeviation),
-                "stdErr" => Some(ErrorValueType::StandardError),
-                _ => None,
-            });
-        }
-        b"noEndCap" if self.in_err_bars => self.err_no_end_cap = get_val_bool(e),
-        // Series smooth
-        b"smooth" if self.in_ser => self.ser_smooth = get_val_bool(e),
-        b"invertIfNegative" if self.in_ser => {
-            self.ser_invert_if_negative = get_val_bool(e);
-        }
-        // Axis enhancements
-        b"majorTickMark" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_major_tick_mark = get_val_attr(e).and_then(|s| parse_tick_mark(&s));
-        }
-        b"minorTickMark" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_minor_tick_mark = get_val_attr(e).and_then(|s| parse_tick_mark(&s));
-        }
-        b"tickLblPos" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_label_position =
-                get_val_attr(e).and_then(|s| parse_tick_label_position(&s));
-        }
-        b"delete" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_delete = get_val_bool(e);
-        }
-        b"crosses" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_crosses = get_val_attr(e).and_then(|s| match s.as_str() {
-                "autoZero" => Some(AxisCrosses::AutoZero),
-                "min" => Some(AxisCrosses::Min),
-                "max" => Some(AxisCrosses::Max),
-                _ => None,
-            });
-        }
-        b"crossBetween" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_cross_between = get_val_attr(e).and_then(|s| match s.as_str() {
-                "between" => Some(CrossBetween::Between),
-                "midCat" => Some(CrossBetween::MidCat),
-                _ => None,
-            });
-        }
-        // View 3D children
-        b"rotX" if self.in_view_3d => self.view_3d.rotate_x = get_val_i32(e),
-        b"rotY" if self.in_view_3d => self.view_3d.rotate_y = get_val_i32(e),
-        b"depthPercent" if self.in_view_3d => {
-            self.view_3d.depth_percent = get_val_u32(e);
-        }
-        b"hPercent" if self.in_view_3d => self.view_3d.height_percent = get_val_u32(e),
-        b"perspective" if self.in_view_3d => self.view_3d.perspective = get_val_u32(e),
-        b"rAngAx" if self.in_view_3d => {
-            self.view_3d.right_angle_axes = get_val_bool(e);
-        }
-        // Chart-level config
-        b"plotVisOnly" if self.in_chart && !self.in_plot_area => {
-            self.result.plot_visible_only = get_val_bool(e);
-        }
-        b"autoTitleDeleted" if self.in_chart && !self.in_plot_area => {
-            self.result.auto_title_deleted = get_val_bool(e);
-        }
-        b"showDLblsOverMax" if self.in_chart && !self.in_plot_area => {
-            self.result.show_dlbls_over_max = get_val_bool(e);
-        }
-        b"roundedCorners" if self.in_chart_space && !self.in_chart => {
-            self.result.rounded_corners = get_val_bool(e);
-        }
-        b"dispBlanksAs" if self.in_chart && !self.in_plot_area => {
-            self.result.display_blanks_as =
-                get_val_attr(e).and_then(|s| match s.as_str() {
+            b"scatterStyle" if self.in_chart_type_element && !self.in_ser => {
+                for attr in e.attributes().flatten() {
+                    if attr.key.local_name().as_ref() == b"val" {
+                        self.scatter_style = attr.unescape_value().ok().map(|s| s.to_string());
+                    }
+                }
+            }
+            b"radarStyle" if self.in_chart_type_element && !self.in_ser => {
+                self.radar_style = get_val_attr(e);
+            }
+            b"firstSliceAng" if self.in_chart_type_element && !self.in_ser => {
+                self.first_slice_angle = get_val_u32(e);
+            }
+            b"holeSize" if self.in_chart_type_element && !self.in_ser => {
+                self.hole_size = get_val_u32(e);
+            }
+            b"bubbleScale" if self.in_chart_type_element && !self.in_ser => {
+                self.bubble_scale = get_val_u32(e);
+            }
+            b"showNegBubbles" if self.in_chart_type_element && !self.in_ser => {
+                self.show_negative_bubbles = get_val_bool(e);
+            }
+            b"wireframe" if self.in_chart_type_element && !self.in_ser => {
+                self.wireframe = get_val_bool(e);
+            }
+            b"legendPos" if self.in_legend => {
+                for attr in e.attributes().flatten() {
+                    if attr.key.local_name().as_ref() == b"val" {
+                        if let Ok(val) = attr.unescape_value() {
+                            self.legend_pos = Some(match val.as_ref() {
+                                "b" => LegendPosition::Bottom,
+                                "t" => LegendPosition::Top,
+                                "l" => LegendPosition::Left,
+                                "r" => LegendPosition::Right,
+                                "tr" => LegendPosition::TopRight,
+                                _ => LegendPosition::Right,
+                            });
+                        }
+                    }
+                }
+            }
+            b"min" if self.in_ax_scaling => {
+                for attr in e.attributes().flatten() {
+                    if attr.key.local_name().as_ref() == b"val" {
+                        self.ax_min = attr
+                            .unescape_value()
+                            .ok()
+                            .and_then(|s| s.parse::<f64>().ok());
+                    }
+                }
+            }
+            b"max" if self.in_ax_scaling => {
+                for attr in e.attributes().flatten() {
+                    if attr.key.local_name().as_ref() == b"val" {
+                        self.ax_max = attr
+                            .unescape_value()
+                            .ok()
+                            .and_then(|s| s.parse::<f64>().ok());
+                    }
+                }
+            }
+            // Data label children
+            b"showLegendKey" if self.in_dlbls => {
+                self.dlbls.show_legend_key = get_val_bool(e);
+            }
+            b"showVal" if self.in_dlbls => self.dlbls.show_value = get_val_bool(e),
+            b"showCatName" if self.in_dlbls => {
+                self.dlbls.show_category_name = get_val_bool(e);
+            }
+            b"showSerName" if self.in_dlbls => {
+                self.dlbls.show_series_name = get_val_bool(e);
+            }
+            b"showPercent" if self.in_dlbls => self.dlbls.show_percent = get_val_bool(e),
+            b"showBubbleSize" if self.in_dlbls => {
+                self.dlbls.show_bubble_size = get_val_bool(e);
+            }
+            b"dLblPos" if self.in_dlbls => {
+                self.dlbls.position = get_val_attr(e).and_then(|s| parse_data_label_position(&s));
+            }
+            b"showLeaderLines" if self.in_dlbls => {
+                self.dlbls.show_leader_lines = get_val_bool(e);
+            }
+            // Data point children
+            b"idx" if self.in_dpt => self.dpt_index = get_val_u32(e).unwrap_or(0),
+            b"explosion" if self.in_dpt => self.dpt_explosion = get_val_u32(e),
+            b"explosion" if self.in_ser && !self.in_dpt => self.ser_explosion = get_val_u32(e),
+            // Marker children
+            b"symbol" if self.in_marker => {
+                self.marker_symbol = get_val_attr(e).and_then(|s| parse_marker_symbol(&s));
+            }
+            b"size" if self.in_marker => self.marker_size = get_val_u8(e),
+            // Trendline children
+            b"trendlineType" if self.in_trendline => {
+                self.trendline_type = get_val_attr(e).and_then(|s| parse_trendline_type(&s));
+            }
+            b"order" if self.in_trendline => self.trendline_order = get_val_u32(e),
+            b"period" if self.in_trendline => self.trendline_period = get_val_u32(e),
+            b"forward" if self.in_trendline => self.trendline_forward = get_val_f64(e),
+            b"backward" if self.in_trendline => self.trendline_backward = get_val_f64(e),
+            b"intercept" if self.in_trendline => self.trendline_intercept = get_val_f64(e),
+            b"dispRSqr" if self.in_trendline => {
+                self.trendline_disp_r_sqr = get_val_bool(e);
+            }
+            b"dispEq" if self.in_trendline => self.trendline_disp_eq = get_val_bool(e),
+            // Error bar children
+            b"errDir" if self.in_err_bars => {
+                self.err_dir = get_val_attr(e).and_then(|s| match s.as_str() {
+                    "x" => Some(ErrorBarDirection::X),
+                    "y" => Some(ErrorBarDirection::Y),
+                    _ => None,
+                });
+            }
+            b"errBarType" if self.in_err_bars => {
+                self.err_bar_type = get_val_attr(e).and_then(|s| match s.as_str() {
+                    "both" => Some(ErrorBarType::Both),
+                    "minus" => Some(ErrorBarType::Minus),
+                    "plus" => Some(ErrorBarType::Plus),
+                    _ => None,
+                });
+            }
+            b"errValType" if self.in_err_bars => {
+                self.err_val_type = get_val_attr(e).and_then(|s| match s.as_str() {
+                    "cust" => Some(ErrorValueType::Custom),
+                    "fixedVal" => Some(ErrorValueType::FixedValue),
+                    "percentage" => Some(ErrorValueType::Percentage),
+                    "stdDev" => Some(ErrorValueType::StandardDeviation),
+                    "stdErr" => Some(ErrorValueType::StandardError),
+                    _ => None,
+                });
+            }
+            b"noEndCap" if self.in_err_bars => self.err_no_end_cap = get_val_bool(e),
+            // Series smooth
+            b"smooth" if self.in_ser => self.ser_smooth = get_val_bool(e),
+            b"invertIfNegative" if self.in_ser => {
+                self.ser_invert_if_negative = get_val_bool(e);
+            }
+            // Axis enhancements
+            b"majorTickMark"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_major_tick_mark = get_val_attr(e).and_then(|s| parse_tick_mark(&s));
+            }
+            b"minorTickMark"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_minor_tick_mark = get_val_attr(e).and_then(|s| parse_tick_mark(&s));
+            }
+            b"tickLblPos"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_label_position =
+                    get_val_attr(e).and_then(|s| parse_tick_label_position(&s));
+            }
+            b"delete"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_delete = get_val_bool(e);
+            }
+            b"crosses"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_crosses = get_val_attr(e).and_then(|s| match s.as_str() {
+                    "autoZero" => Some(AxisCrosses::AutoZero),
+                    "min" => Some(AxisCrosses::Min),
+                    "max" => Some(AxisCrosses::Max),
+                    _ => None,
+                });
+            }
+            b"crossBetween"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_cross_between = get_val_attr(e).and_then(|s| match s.as_str() {
+                    "between" => Some(CrossBetween::Between),
+                    "midCat" => Some(CrossBetween::MidCat),
+                    _ => None,
+                });
+            }
+            // View 3D children
+            b"rotX" if self.in_view_3d => self.view_3d.rotate_x = get_val_i32(e),
+            b"rotY" if self.in_view_3d => self.view_3d.rotate_y = get_val_i32(e),
+            b"depthPercent" if self.in_view_3d => {
+                self.view_3d.depth_percent = get_val_u32(e);
+            }
+            b"hPercent" if self.in_view_3d => self.view_3d.height_percent = get_val_u32(e),
+            b"perspective" if self.in_view_3d => self.view_3d.perspective = get_val_u32(e),
+            b"rAngAx" if self.in_view_3d => {
+                self.view_3d.right_angle_axes = get_val_bool(e);
+            }
+            // Chart-level config
+            b"plotVisOnly" if self.in_chart && !self.in_plot_area => {
+                self.result.plot_visible_only = get_val_bool(e);
+            }
+            b"autoTitleDeleted" if self.in_chart && !self.in_plot_area => {
+                self.result.auto_title_deleted = get_val_bool(e);
+            }
+            b"showDLblsOverMax" if self.in_chart && !self.in_plot_area => {
+                self.result.show_dlbls_over_max = get_val_bool(e);
+            }
+            b"roundedCorners" if self.in_chart_space && !self.in_chart => {
+                self.result.rounded_corners = get_val_bool(e);
+            }
+            b"dispBlanksAs" if self.in_chart && !self.in_plot_area => {
+                self.result.display_blanks_as = get_val_attr(e).and_then(|s| match s.as_str() {
                     "gap" => Some(DisplayBlanksAs::Gap),
                     "span" => Some(DisplayBlanksAs::Span),
                     "zero" => Some(DisplayBlanksAs::Zero),
                     _ => None,
                 });
-        }
-        // Manual layout children
-        b"x" if self.in_manual_layout => self.manual_layout.x = get_val_f64(e),
-        b"y" if self.in_manual_layout => self.manual_layout.y = get_val_f64(e),
-        b"w" if self.in_manual_layout => self.manual_layout.width = get_val_f64(e),
-        b"h" if self.in_manual_layout => self.manual_layout.height = get_val_f64(e),
-        // Data table children
-        b"showHorzBorder" if self.in_d_table => {
-            self.d_table.show_horizontal_border = get_val_bool(e);
-        }
-        b"showVertBorder" if self.in_d_table => {
-            self.d_table.show_vertical_border = get_val_bool(e);
-        }
-        b"showOutline" if self.in_d_table => {
-            self.d_table.show_outline = get_val_bool(e);
-        }
-        b"showKeys" if self.in_d_table => self.d_table.show_keys = get_val_bool(e),
-        b"srgbClr" if self.in_sp_pr && !self.in_sp_ln => {
-            if let Some(hex) = get_val_attr(e) {
-                self.sp_solid_fill = Some(ChartColor { hex });
             }
-        }
-        b"srgbClr" if self.in_sp_ln => {
-            if let Some(hex) = get_val_attr(e) {
-                self.sp_ln_solid_fill = Some(ChartColor { hex });
+            // Manual layout children
+            b"x" if self.in_manual_layout => self.manual_layout.x = get_val_f64(e),
+            b"y" if self.in_manual_layout => self.manual_layout.y = get_val_f64(e),
+            b"w" if self.in_manual_layout => self.manual_layout.width = get_val_f64(e),
+            b"h" if self.in_manual_layout => self.manual_layout.height = get_val_f64(e),
+            // Data table children
+            b"showHorzBorder" if self.in_d_table => {
+                self.d_table.show_horizontal_border = get_val_bool(e);
             }
-        }
-        b"noFill" if self.in_sp_pr && !self.in_sp_ln => self.sp_no_fill = true,
-        b"noFill" if self.in_sp_ln => self.sp_ln_no_fill = true,
-        b"prstDash" if self.in_sp_ln => self.sp_ln_dash = get_val_attr(e),
-        b"axPos" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_position = get_val_attr(e).and_then(|s| match s.as_str() {
-                "b" => Some(AxisPosition::Bottom),
-                "t" => Some(AxisPosition::Top),
-                "l" => Some(AxisPosition::Left),
-                "r" => Some(AxisPosition::Right),
-                _ => None,
-            });
-        }
-        b"majorUnit" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_major_unit = get_val_f64(e);
-        }
-        b"minorUnit" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_minor_unit = get_val_f64(e);
-        }
-        b"overlay" if self.in_legend => self.legend_overlay = get_val_bool(e),
-        b"varyColors" if self.in_chart_type_element && !self.in_ser => {
-            self.vary_colors = get_val_bool(e);
-        }
-        b"gapWidth" if self.in_up_down_bars => {
-            self.up_down_bars_gap_width = get_val_u32(e);
-        }
-        b"gapWidth" if self.in_chart_type_element && !self.in_ser => {
-            self.gap_width = get_val_u32(e);
-        }
-        b"overlap" if self.in_chart_type_element && !self.in_ser => {
-            self.overlap = get_val_i32(e).map(|v| v as i32);
-        }
-        b"axId" if self.in_chart_type_element && !self.in_ser => {
-            if let Some(id) = get_val_u32(e) {
-                self.group_axis_ids.push(id);
+            b"showVertBorder" if self.in_d_table => {
+                self.d_table.show_vertical_border = get_val_bool(e);
             }
-        }
-        b"axId" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_id = get_val_u32(e);
-        }
-        b"crossAx" if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title => {
-            self.ax_cross_id = get_val_u32(e);
-        }
-        _ => {}
+            b"showOutline" if self.in_d_table => {
+                self.d_table.show_outline = get_val_bool(e);
+            }
+            b"showKeys" if self.in_d_table => self.d_table.show_keys = get_val_bool(e),
+            b"srgbClr" if self.in_sp_pr && !self.in_sp_ln => {
+                if let Some(hex) = get_val_attr(e) {
+                    self.sp_solid_fill = Some(ChartColor { hex });
+                }
+            }
+            b"srgbClr" if self.in_sp_ln => {
+                if let Some(hex) = get_val_attr(e) {
+                    self.sp_ln_solid_fill = Some(ChartColor { hex });
+                }
+            }
+            b"noFill" if self.in_sp_pr && !self.in_sp_ln => self.sp_no_fill = true,
+            b"noFill" if self.in_sp_ln => self.sp_ln_no_fill = true,
+            b"prstDash" if self.in_sp_ln => self.sp_ln_dash = get_val_attr(e),
+            b"axPos"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_position = get_val_attr(e).and_then(|s| match s.as_str() {
+                    "b" => Some(AxisPosition::Bottom),
+                    "t" => Some(AxisPosition::Top),
+                    "l" => Some(AxisPosition::Left),
+                    "r" => Some(AxisPosition::Right),
+                    _ => None,
+                });
+            }
+            b"majorUnit"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_major_unit = get_val_f64(e);
+            }
+            b"minorUnit"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_minor_unit = get_val_f64(e);
+            }
+            b"overlay" if self.in_legend => self.legend_overlay = get_val_bool(e),
+            b"varyColors" if self.in_chart_type_element && !self.in_ser => {
+                self.vary_colors = get_val_bool(e);
+            }
+            b"gapWidth" if self.in_up_down_bars => {
+                self.up_down_bars_gap_width = get_val_u32(e);
+            }
+            b"gapWidth" if self.in_chart_type_element && !self.in_ser => {
+                self.gap_width = get_val_u32(e);
+            }
+            b"overlap" if self.in_chart_type_element && !self.in_ser => {
+                self.overlap = get_val_i32(e).map(|v| v);
+            }
+            b"axId" if self.in_chart_type_element && !self.in_ser => {
+                if let Some(id) = get_val_u32(e) {
+                    self.group_axis_ids.push(id);
+                }
+            }
+            b"axId"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_id = get_val_u32(e);
+            }
+            b"crossAx"
+                if (self.in_cat_ax || self.in_val_ax || self.in_ser_ax) && !self.in_ax_title =>
+            {
+                self.ax_cross_id = get_val_u32(e);
+            }
+            _ => {}
         }
 
         if deepen_title {
@@ -1248,34 +1277,36 @@ impl ChartParser {
     }
 
     fn on_text(&mut self, e: &BytesText) {
-    if let Ok(text) = e.unescape() {
-        let text_str = text.as_ref();
-        if self.in_pivot_name {
-            if let Some(source) = self.result.pivot_source.as_mut() { source.name.push_str(text_str); }
-        } else if self.in_title_t {
-            self.title_text.push_str(text_str);
-        } else if self.in_title_str_ref_f {
-            self.title_text.push_str(text_str);
-        } else if self.in_ser_tx_str_ref_f {
-            push_text(&mut self.ser_name, text_str);
-        } else if self.in_ser_tx_v {
-            push_text(&mut self.ser_name, text_str);
-        } else if self.in_ser_val_num_ref_f {
-            push_text(&mut self.ser_val_formula, text_str);
-        } else if self.in_ser_val_pt_v {
-            if let Ok(v) = text_str.parse::<f64>() {
-                self.ser_val_cache.push(v);
+        if let Ok(text) = e.unescape() {
+            let text_str = text.as_ref();
+            if self.in_pivot_name {
+                if let Some(source) = self.result.pivot_source.as_mut() {
+                    source.name.push_str(text_str);
+                }
+            } else if self.in_title_t {
+                self.title_text.push_str(text_str);
+            } else if self.in_title_str_ref_f {
+                self.title_text.push_str(text_str);
+            } else if self.in_ser_tx_str_ref_f {
+                push_text(&mut self.ser_name, text_str);
+            } else if self.in_ser_tx_v {
+                push_text(&mut self.ser_name, text_str);
+            } else if self.in_ser_val_num_ref_f {
+                push_text(&mut self.ser_val_formula, text_str);
+            } else if self.in_ser_val_pt_v {
+                if let Ok(v) = text_str.parse::<f64>() {
+                    self.ser_val_cache.push(v);
+                }
+            } else if self.in_ser_cat_ref_f {
+                push_text(&mut self.ser_cat_formula, text_str);
+            } else if self.in_ax_title_t {
+                self.ax_title_text.push_str(text_str);
+            } else if self.in_trendline_name {
+                push_text(&mut self.trendline_name, text_str);
+            } else if self.in_dlbls_separator {
+                push_text(&mut self.dlbls.separator, text_str);
             }
-        } else if self.in_ser_cat_ref_f {
-            push_text(&mut self.ser_cat_formula, text_str);
-        } else if self.in_ax_title_t {
-            self.ax_title_text.push_str(text_str);
-        } else if self.in_trendline_name {
-            push_text(&mut self.trendline_name, text_str);
-        } else if self.in_dlbls_separator {
-            push_text(&mut self.dlbls.separator, text_str);
         }
-    }
     }
 
     /// Close the chart title, keeping whatever text it accumulated.
@@ -1289,69 +1320,68 @@ impl ChartParser {
     /// Close a cx:spPr, attaching what it described to whatever it
     /// belongs to.
     fn finish_shape_properties(&mut self) {
-            let props = ChartShapeProperties {
-                solid_fill: self.sp_solid_fill.take(),
-                no_fill: self.sp_no_fill,
-                line: self.sp_line.take(),
-            };
-            let has_content =
-                props.solid_fill.is_some() || props.no_fill || props.line.is_some();
-            if has_content {
-                match self.sp_pr_context {
-                    SpPrContext::Series => {
-                        self.ser_shape_properties = Some(props);
-                    }
-                    SpPrContext::DataPoint => {
-                        self.dpt_shape_properties = Some(props);
-                    }
-                    SpPrContext::CatAxis => {
-                        self.ax_shape_properties = Some(props);
-                    }
-                    SpPrContext::ValAxis => {
-                        self.ax_shape_properties = Some(props);
-                    }
-                    SpPrContext::MajorGridlines => {
-                        self.ax_major_gridlines = true;
-                        self.ax_major_gridlines_shape_properties = Some(props);
-                    }
-                    SpPrContext::MinorGridlines => {
-                        self.ax_minor_gridlines = true;
-                        self.ax_minor_gridlines_shape_properties = Some(props);
-                    }
-                    SpPrContext::ChartSpace => {
-                        self.result.shape_properties = Some(props);
-                    }
-                    SpPrContext::Legend => {
-                        self.legend_shape_properties = Some(props);
-                    }
-                    SpPrContext::None => {}
-                    SpPrContext::DropLines => {
-                        self.group_drop_lines = Some(ChartLines {
-                            shape_properties: Some(props),
-                        });
-                    }
-                    SpPrContext::HiLowLines => {
-                        self.group_high_low_lines = Some(ChartLines {
-                            shape_properties: Some(props),
-                        });
-                    }
-                    SpPrContext::SerLines => {
-                        self.group_series_lines = Some(ChartLines {
-                            shape_properties: Some(props),
-                        });
-                    }
-                    SpPrContext::UpBars => self.up_bars_sp = Some(props),
-                    SpPrContext::DownBars => self.down_bars_sp = Some(props),
-                    SpPrContext::LeaderLines => {
-                        self.dlbls.leader_lines = Some(ChartLines {
-                            shape_properties: Some(props),
-                        });
-                    }
+        let props = ChartShapeProperties {
+            solid_fill: self.sp_solid_fill.take(),
+            no_fill: self.sp_no_fill,
+            line: self.sp_line.take(),
+        };
+        let has_content = props.solid_fill.is_some() || props.no_fill || props.line.is_some();
+        if has_content {
+            match self.sp_pr_context {
+                SpPrContext::Series => {
+                    self.ser_shape_properties = Some(props);
+                }
+                SpPrContext::DataPoint => {
+                    self.dpt_shape_properties = Some(props);
+                }
+                SpPrContext::CatAxis => {
+                    self.ax_shape_properties = Some(props);
+                }
+                SpPrContext::ValAxis => {
+                    self.ax_shape_properties = Some(props);
+                }
+                SpPrContext::MajorGridlines => {
+                    self.ax_major_gridlines = true;
+                    self.ax_major_gridlines_shape_properties = Some(props);
+                }
+                SpPrContext::MinorGridlines => {
+                    self.ax_minor_gridlines = true;
+                    self.ax_minor_gridlines_shape_properties = Some(props);
+                }
+                SpPrContext::ChartSpace => {
+                    self.result.shape_properties = Some(props);
+                }
+                SpPrContext::Legend => {
+                    self.legend_shape_properties = Some(props);
+                }
+                SpPrContext::None => {}
+                SpPrContext::DropLines => {
+                    self.group_drop_lines = Some(ChartLines {
+                        shape_properties: Some(props),
+                    });
+                }
+                SpPrContext::HiLowLines => {
+                    self.group_high_low_lines = Some(ChartLines {
+                        shape_properties: Some(props),
+                    });
+                }
+                SpPrContext::SerLines => {
+                    self.group_series_lines = Some(ChartLines {
+                        shape_properties: Some(props),
+                    });
+                }
+                SpPrContext::UpBars => self.up_bars_sp = Some(props),
+                SpPrContext::DownBars => self.down_bars_sp = Some(props),
+                SpPrContext::LeaderLines => {
+                    self.dlbls.leader_lines = Some(ChartLines {
+                        shape_properties: Some(props),
+                    });
                 }
             }
-            self.in_sp_pr = false;
-            self.sp_no_fill = false;
-            self.sp_pr_context = SpPrContext::None;
+        }
+        self.in_sp_pr = false;
+        self.sp_no_fill = false;
+        self.sp_pr_context = SpPrContext::None;
     }
 
     fn on_end(&mut self, e: &BytesEnd) {
@@ -1375,431 +1405,436 @@ impl ChartParser {
         }
 
         match tag {
-        b"name" if self.in_pivot_name => self.in_pivot_name = false,
-        b"pivotSource" => { self.in_pivot_source = false; self.in_pivot_name = false; }
-        b"chart" => self.in_chart = false,
-        b"plotArea" => self.in_plot_area = false,
-        b"view3D" if self.in_view_3d => {
-            self.result.view_3d = Some(self.view_3d.clone());
-            self.in_view_3d = false;
-        }
-        b"layout" if self.in_layout => {
-            if self.had_manual_layout {
-                self.result.layout = Some(Layout {
-                    manual_layout: Some(self.manual_layout.clone()),
+            b"name" if self.in_pivot_name => self.in_pivot_name = false,
+            b"pivotSource" => {
+                self.in_pivot_source = false;
+                self.in_pivot_name = false;
+            }
+            b"chart" => self.in_chart = false,
+            b"plotArea" => self.in_plot_area = false,
+            b"view3D" if self.in_view_3d => {
+                self.result.view_3d = Some(self.view_3d.clone());
+                self.in_view_3d = false;
+            }
+            b"layout" if self.in_layout => {
+                if self.had_manual_layout {
+                    self.result.layout = Some(Layout {
+                        manual_layout: Some(self.manual_layout.clone()),
+                    });
+                }
+                self.had_manual_layout = false;
+                self.manual_layout = ManualLayout::default();
+                self.in_layout = false;
+            }
+            b"manualLayout" if self.in_manual_layout => self.in_manual_layout = false,
+            b"dTable" if self.in_d_table => {
+                self.result.data_table = Some(self.d_table.clone());
+                self.in_d_table = false;
+            }
+            b"title" if self.in_ax_title => self.in_ax_title = false,
+            b"tx" if self.in_title_tx => self.in_title_tx = false,
+            b"rich" if self.in_title_rich => self.in_title_rich = false,
+            b"p" if self.in_title_p && self.in_title_rich => self.in_title_p = false,
+            b"r" if self.in_title_r && self.in_title_p => self.in_title_r = false,
+            b"t" if self.in_title_t => self.in_title_t = false,
+            b"strRef" if self.in_title_str_ref => self.in_title_str_ref = false,
+            b"f" if self.in_title_str_ref_f => self.in_title_str_ref_f = false,
+            b"barChart" | b"bar3DChart" | b"lineChart" | b"line3DChart" | b"pieChart"
+            | b"pie3DChart" | b"doughnutChart" | b"areaChart" | b"area3DChart"
+            | b"scatterChart" | b"bubbleChart" | b"radarChart" | b"stockChart"
+            | b"surfaceChart" | b"surface3DChart" | b"ofPieChart"
+                if self.in_chart_type_element =>
+            {
+                let ct = resolve_chart_type(
+                    self.chart_type_tag.as_deref(),
+                    self.bar_dir.as_deref(),
+                    self.grouping.as_deref(),
+                    self.scatter_style.as_deref(),
+                );
+                let is_3d = self
+                    .chart_type_tag
+                    .as_deref()
+                    .is_some_and(|t| t.contains("3D"));
+                let group = ChartTypeGroup {
+                    chart_type: ct,
+                    is_3d,
+                    series: std::mem::take(&mut self.group_series),
+                    data_labels: self.group_data_labels.take(),
+                    vary_colors: self.vary_colors.take(),
+                    gap_width: self.gap_width.take(),
+                    overlap: self.overlap.take(),
+                    first_slice_angle: self.first_slice_angle.take(),
+                    hole_size: self.hole_size.take(),
+                    bubble_scale: self.bubble_scale.take(),
+                    show_negative_bubbles: self.show_negative_bubbles.take(),
+                    radar_style: self.radar_style.take(),
+                    wireframe: self.wireframe.take(),
+                    drop_lines: self.group_drop_lines.take(),
+                    high_low_lines: self.group_high_low_lines.take(),
+                    series_lines: self.group_series_lines.take(),
+                    up_down_bars: self.group_up_down_bars.take(),
+                    axis_ids: std::mem::take(&mut self.group_axis_ids),
+                    raw_ext: self.group_raw_ext.take(),
+                    of_pie_type: None,
+                    split_type: None,
+                    split_pos: None,
+                    second_pie_size: None,
+                    bar_shape: None,
+                    floor: None,
+                    side_wall: None,
+                    back_wall: None,
+                };
+                self.result.type_groups.push(group);
+                self.in_chart_type_element = false;
+            }
+            b"dropLines" if self.in_drop_lines => {
+                if self.group_drop_lines.is_none() {
+                    self.group_drop_lines = Some(ChartLines::default());
+                }
+                self.in_drop_lines = false;
+            }
+            b"hiLowLines" if self.in_hi_low_lines => {
+                if self.group_high_low_lines.is_none() {
+                    self.group_high_low_lines = Some(ChartLines::default());
+                }
+                self.in_hi_low_lines = false;
+            }
+            b"serLines" if self.in_ser_lines => {
+                if self.group_series_lines.is_none() {
+                    self.group_series_lines = Some(ChartLines::default());
+                }
+                self.in_ser_lines = false;
+            }
+            b"upBars" if self.in_up_bars => self.in_up_bars = false,
+            b"downBars" if self.in_down_bars => self.in_down_bars = false,
+            b"upDownBars" if self.in_up_down_bars => {
+                let up = self
+                    .up_bars_sp
+                    .take()
+                    .map(|sp| ChartLines {
+                        shape_properties: Some(sp),
+                    })
+                    .or(if self.had_up_bars {
+                        Some(ChartLines::default())
+                    } else {
+                        None
+                    });
+                let down = self
+                    .down_bars_sp
+                    .take()
+                    .map(|sp| ChartLines {
+                        shape_properties: Some(sp),
+                    })
+                    .or(if self.had_down_bars {
+                        Some(ChartLines::default())
+                    } else {
+                        None
+                    });
+                self.group_up_down_bars = Some(UpDownBars {
+                    gap_width: self.up_down_bars_gap_width.take(),
+                    up_bars: up,
+                    down_bars: down,
                 });
+                self.had_up_bars = false;
+                self.had_down_bars = false;
+                self.in_up_down_bars = false;
             }
-            self.had_manual_layout = false;
-            self.manual_layout = ManualLayout::default();
-            self.in_layout = false;
-        }
-        b"manualLayout" if self.in_manual_layout => self.in_manual_layout = false,
-        b"dTable" if self.in_d_table => {
-            self.result.data_table = Some(self.d_table.clone());
-            self.in_d_table = false;
-        }
-        b"title" if self.in_ax_title => self.in_ax_title = false,
-        b"tx" if self.in_title_tx => self.in_title_tx = false,
-        b"rich" if self.in_title_rich => self.in_title_rich = false,
-        b"p" if self.in_title_p && self.in_title_rich => self.in_title_p = false,
-        b"r" if self.in_title_r && self.in_title_p => self.in_title_r = false,
-        b"t" if self.in_title_t => self.in_title_t = false,
-        b"strRef" if self.in_title_str_ref => self.in_title_str_ref = false,
-        b"f" if self.in_title_str_ref_f => self.in_title_str_ref_f = false,
-        b"barChart" | b"bar3DChart" | b"lineChart" | b"line3DChart" | b"pieChart"
-        | b"pie3DChart" | b"doughnutChart" | b"areaChart" | b"area3DChart"
-        | b"scatterChart" | b"bubbleChart" | b"radarChart" | b"stockChart"
-        | b"surfaceChart" | b"surface3DChart" | b"ofPieChart"
-            if self.in_chart_type_element =>
-        {
-            let ct = resolve_chart_type(
-                self.chart_type_tag.as_deref(),
-                self.bar_dir.as_deref(),
-                self.grouping.as_deref(),
-                self.scatter_style.as_deref(),
-            );
-            let is_3d = self.chart_type_tag
-                .as_deref()
-                .map_or(false, |t| t.contains("3D"));
-            let group = ChartTypeGroup {
-                chart_type: ct,
-                is_3d,
-                series: std::mem::take(&mut self.group_series),
-                data_labels: self.group_data_labels.take(),
-                vary_colors: self.vary_colors.take(),
-                gap_width: self.gap_width.take(),
-                overlap: self.overlap.take(),
-                first_slice_angle: self.first_slice_angle.take(),
-                hole_size: self.hole_size.take(),
-                bubble_scale: self.bubble_scale.take(),
-                show_negative_bubbles: self.show_negative_bubbles.take(),
-                radar_style: self.radar_style.take(),
-                wireframe: self.wireframe.take(),
-                drop_lines: self.group_drop_lines.take(),
-                high_low_lines: self.group_high_low_lines.take(),
-                series_lines: self.group_series_lines.take(),
-                up_down_bars: self.group_up_down_bars.take(),
-                axis_ids: std::mem::take(&mut self.group_axis_ids),
-                raw_ext: self.group_raw_ext.take(),
-                of_pie_type: None,
-                split_type: None,
-                split_pos: None,
-                second_pie_size: None,
-                bar_shape: None,
-                floor: None,
-                side_wall: None,
-                back_wall: None,
-            };
-            self.result.type_groups.push(group);
-            self.in_chart_type_element = false;
-        }
-        b"dropLines" if self.in_drop_lines => {
-            if self.group_drop_lines.is_none() {
-                self.group_drop_lines = Some(ChartLines::default());
+            b"leaderLines" if self.in_leader_lines => {
+                if self.dlbls.leader_lines.is_none() {
+                    self.dlbls.leader_lines = Some(ChartLines::default());
+                }
+                self.in_leader_lines = false;
             }
-            self.in_drop_lines = false;
-        }
-        b"hiLowLines" if self.in_hi_low_lines => {
-            if self.group_high_low_lines.is_none() {
-                self.group_high_low_lines = Some(ChartLines::default());
-            }
-            self.in_hi_low_lines = false;
-        }
-        b"serLines" if self.in_ser_lines => {
-            if self.group_series_lines.is_none() {
-                self.group_series_lines = Some(ChartLines::default());
-            }
-            self.in_ser_lines = false;
-        }
-        b"upBars" if self.in_up_bars => self.in_up_bars = false,
-        b"downBars" if self.in_down_bars => self.in_down_bars = false,
-        b"upDownBars" if self.in_up_down_bars => {
-            let up = self.up_bars_sp
-                .take()
-                .map(|sp| ChartLines {
-                    shape_properties: Some(sp),
-                })
-                .or(if self.had_up_bars {
-                    Some(ChartLines::default())
+            // Data labels
+            b"separator" if self.in_dlbls_separator => self.in_dlbls_separator = false,
+            b"dLbls" if self.in_dlbls => {
+                if self.in_ser {
+                    self.ser_data_labels = Some(self.dlbls.clone());
                 } else {
-                    None
-                });
-            let down = self.down_bars_sp
-                .take()
-                .map(|sp| ChartLines {
-                    shape_properties: Some(sp),
-                })
-                .or(if self.had_down_bars {
-                    Some(ChartLines::default())
+                    self.group_data_labels = Some(self.dlbls.clone());
+                }
+                self.in_dlbls = false;
+            }
+            // Marker
+            b"marker" if self.in_marker => {
+                let m = Marker {
+                    symbol: self.marker_symbol.take(),
+                    size: self.marker_size.take(),
+                };
+                if self.in_dpt {
+                    self.dpt_marker = Some(m);
                 } else {
-                    None
+                    self.ser_marker = Some(m);
+                }
+                self.in_marker = false;
+            }
+            // Data point
+            b"dPt" if self.in_dpt => {
+                self.ser_data_points.push(DataPoint {
+                    index: self.dpt_index,
+                    marker: self.dpt_marker.take(),
+                    explosion: self.dpt_explosion.take(),
+                    shape_properties: self.dpt_shape_properties.take(),
                 });
-            self.group_up_down_bars = Some(UpDownBars {
-                gap_width: self.up_down_bars_gap_width.take(),
-                up_bars: up,
-                down_bars: down,
-            });
-            self.had_up_bars = false;
-            self.had_down_bars = false;
-            self.in_up_down_bars = false;
-        }
-        b"leaderLines" if self.in_leader_lines => {
-            if self.dlbls.leader_lines.is_none() {
-                self.dlbls.leader_lines = Some(ChartLines::default());
+                self.in_dpt = false;
             }
-            self.in_leader_lines = false;
-        }
-        // Data labels
-        b"separator" if self.in_dlbls_separator => self.in_dlbls_separator = false,
-        b"dLbls" if self.in_dlbls => {
-            if self.in_ser {
-                self.ser_data_labels = Some(self.dlbls.clone());
-            } else {
-                self.group_data_labels = Some(self.dlbls.clone());
+            // Trendline
+            b"name" if self.in_trendline_name => self.in_trendline_name = false,
+            b"trendline" if self.in_trendline => {
+                if let Some(tt) = self.trendline_type.take() {
+                    self.ser_trendline = Some(Trendline {
+                        trendline_type: tt,
+                        name: self.trendline_name.take(),
+                        order: self.trendline_order.take(),
+                        period: self.trendline_period.take(),
+                        forward: self.trendline_forward.take(),
+                        backward: self.trendline_backward.take(),
+                        intercept: self.trendline_intercept.take(),
+                        label: None,
+                        display_r_squared: self.trendline_disp_r_sqr.take(),
+                        display_equation: self.trendline_disp_eq.take(),
+                    });
+                }
+                self.in_trendline = false;
             }
-            self.in_dlbls = false;
-        }
-        // Marker
-        b"marker" if self.in_marker => {
-            let m = Marker {
-                symbol: self.marker_symbol.take(),
-                size: self.marker_size.take(),
-            };
-            if self.in_dpt {
-                self.dpt_marker = Some(m);
-            } else {
-                self.ser_marker = Some(m);
-            }
-            self.in_marker = false;
-        }
-        // Data point
-        b"dPt" if self.in_dpt => {
-            self.ser_data_points.push(DataPoint {
-                index: self.dpt_index,
-                marker: self.dpt_marker.take(),
-                explosion: self.dpt_explosion.take(),
-                shape_properties: self.dpt_shape_properties.take(),
-            });
-            self.in_dpt = false;
-        }
-        // Trendline
-        b"name" if self.in_trendline_name => self.in_trendline_name = false,
-        b"trendline" if self.in_trendline => {
-            if let Some(tt) = self.trendline_type.take() {
-                self.ser_trendline = Some(Trendline {
-                    trendline_type: tt,
-                    name: self.trendline_name.take(),
-                    order: self.trendline_order.take(),
-                    period: self.trendline_period.take(),
-                    forward: self.trendline_forward.take(),
-                    backward: self.trendline_backward.take(),
-                    intercept: self.trendline_intercept.take(),
-                    label: None,
-                    display_r_squared: self.trendline_disp_r_sqr.take(),
-                    display_equation: self.trendline_disp_eq.take(),
+            // Error bars
+            b"errBars" if self.in_err_bars => {
+                self.ser_error_bars = Some(ErrorBars {
+                    direction: self.err_dir.unwrap_or(ErrorBarDirection::Y),
+                    bar_type: self.err_bar_type.unwrap_or(ErrorBarType::Both),
+                    value_type: self.err_val_type.unwrap_or(ErrorValueType::FixedValue),
+                    value: self.err_val.take(),
+                    no_end_cap: self.err_no_end_cap.take(),
+                    plus: None,
+                    minus: None,
                 });
+                self.in_err_bars = false;
             }
-            self.in_trendline = false;
-        }
-        // Error bars
-        b"errBars" if self.in_err_bars => {
-            self.ser_error_bars = Some(ErrorBars {
-                direction: self.err_dir.unwrap_or(ErrorBarDirection::Y),
-                bar_type: self.err_bar_type.unwrap_or(ErrorBarType::Both),
-                value_type: self.err_val_type.unwrap_or(ErrorValueType::FixedValue),
-                value: self.err_val.take(),
-                no_end_cap: self.err_no_end_cap.take(),
-                plus: None,
-                minus: None,
-            });
-            self.in_err_bars = false;
-        }
-        b"ser" if self.in_ser => {
-            let values = if let Some(ref f) = self.ser_val_formula {
-                DataReference::formula(f)
-            } else if !self.ser_val_cache.is_empty() {
-                DataReference::numbers(self.ser_val_cache.clone())
-            } else {
-                DataReference::numbers(Vec::new())
-            };
+            b"ser" if self.in_ser => {
+                let values = if let Some(ref f) = self.ser_val_formula {
+                    DataReference::formula(f)
+                } else if !self.ser_val_cache.is_empty() {
+                    DataReference::numbers(self.ser_val_cache.clone())
+                } else {
+                    DataReference::numbers(Vec::new())
+                };
 
-            let mut ds = DataSeries::new(values);
-            if let Some(ref name) = self.ser_name {
-                ds = ds.with_name(name);
-            }
-            if let Some(ref f) = self.ser_cat_formula {
-                ds = ds.with_categories(DataReference::formula(f));
-            }
-            ds.data_labels = self.ser_data_labels.take();
-            ds.trendline = self.ser_trendline.take();
-            ds.error_bars = self.ser_error_bars.take();
-            ds.marker = self.ser_marker.take();
-            ds.data_points = std::mem::take(&mut self.ser_data_points);
-            ds.smooth = self.ser_smooth.take();
-            ds.explosion = self.ser_explosion.take();
-            ds.shape_properties = self.ser_shape_properties.take();
-            ds.raw_ext = self.ser_raw_ext.take();
-            ds.invert_if_negative = self.ser_invert_if_negative.take();
-            self.group_series.push(ds);
+                let mut ds = DataSeries::new(values);
+                if let Some(ref name) = self.ser_name {
+                    ds = ds.with_name(name);
+                }
+                if let Some(ref f) = self.ser_cat_formula {
+                    ds = ds.with_categories(DataReference::formula(f));
+                }
+                ds.data_labels = self.ser_data_labels.take();
+                ds.trendline = self.ser_trendline.take();
+                ds.error_bars = self.ser_error_bars.take();
+                ds.marker = self.ser_marker.take();
+                ds.data_points = std::mem::take(&mut self.ser_data_points);
+                ds.smooth = self.ser_smooth.take();
+                ds.explosion = self.ser_explosion.take();
+                ds.shape_properties = self.ser_shape_properties.take();
+                ds.raw_ext = self.ser_raw_ext.take();
+                ds.invert_if_negative = self.ser_invert_if_negative.take();
+                self.group_series.push(ds);
 
-            self.in_ser = false;
-            self.ser_name = None;
-            self.ser_val_formula = None;
-            self.ser_val_cache.clear();
-            self.ser_cat_formula = None;
-        }
-        b"tx" if self.in_ser_tx => self.in_ser_tx = false,
-        b"strRef" if self.in_ser_tx_str_ref => self.in_ser_tx_str_ref = false,
-        b"f" if self.in_ser_tx_str_ref_f => self.in_ser_tx_str_ref_f = false,
-        b"v" if self.in_ser_tx_v => self.in_ser_tx_v = false,
-        b"val" if self.in_ser_val => {
-            self.in_ser_val = false;
-            self.in_ser_val_num_ref = false;
-        }
-        b"yVal" if self.in_ser_yval => {
-            self.in_ser_yval = false;
-            self.in_ser_val_num_ref = false;
-        }
-        b"numRef" if self.in_ser_val_num_ref => self.in_ser_val_num_ref = false,
-        b"f" if self.in_ser_val_num_ref_f => self.in_ser_val_num_ref_f = false,
-        b"numCache" if self.in_ser_val_num_cache => self.in_ser_val_num_cache = false,
-        b"pt" if self.in_ser_val_pt => self.in_ser_val_pt = false,
-        b"v" if self.in_ser_val_pt_v => self.in_ser_val_pt_v = false,
-        b"cat" if self.in_ser_cat => {
-            self.in_ser_cat = false;
-            self.in_ser_cat_ref = false;
-        }
-        b"xVal" if self.in_ser_xval => {
-            self.in_ser_xval = false;
-            self.in_ser_cat_ref = false;
-        }
-        b"strRef" | b"numRef" if self.in_ser_cat_ref => self.in_ser_cat_ref = false,
-        b"f" if self.in_ser_cat_ref_f => self.in_ser_cat_ref_f = false,
-        b"catAx" | b"dateAx" if self.in_cat_ax => {
-            let mut axis = Axis::new();
-            if !self.ax_title_text.is_empty() {
-                axis = axis.with_title(&self.ax_title_text);
+                self.in_ser = false;
+                self.ser_name = None;
+                self.ser_val_formula = None;
+                self.ser_val_cache.clear();
+                self.ser_cat_formula = None;
             }
-            if let (Some(min), Some(max)) = (self.ax_min, self.ax_max) {
-                axis = axis.with_bounds(min, max);
-            } else {
-                axis.minimum = self.ax_min;
-                axis.maximum = self.ax_max;
+            b"tx" if self.in_ser_tx => self.in_ser_tx = false,
+            b"strRef" if self.in_ser_tx_str_ref => self.in_ser_tx_str_ref = false,
+            b"f" if self.in_ser_tx_str_ref_f => self.in_ser_tx_str_ref_f = false,
+            b"v" if self.in_ser_tx_v => self.in_ser_tx_v = false,
+            b"val" if self.in_ser_val => {
+                self.in_ser_val = false;
+                self.in_ser_val_num_ref = false;
             }
-            axis.number_format = self.ax_number_format.take();
-            axis.major_gridlines = self.ax_major_gridlines;
-            axis.minor_gridlines = self.ax_minor_gridlines;
-            axis.major_gridlines_shape_properties =
-                self.ax_major_gridlines_shape_properties.take();
-            axis.minor_gridlines_shape_properties =
-                self.ax_minor_gridlines_shape_properties.take();
-            axis.major_tick_mark = self.ax_major_tick_mark.take();
-            axis.minor_tick_mark = self.ax_minor_tick_mark.take();
-            axis.label_position = self.ax_label_position.take();
-            // An omitted c:delete is not "unspecified": Excel treats the
-            // axis as deleted. Recording that keeps a rewrite from
-            // silently making a hidden axis visible again.
-            axis.delete = Some(self.ax_delete.take().unwrap_or(true));
-            axis.crosses = self.ax_crosses.take();
-            axis.cross_between = self.ax_cross_between.take();
-            axis.position = self.ax_position.take();
-            axis.major_unit = self.ax_major_unit.take();
-            axis.minor_unit = self.ax_minor_unit.take();
-            axis.shape_properties = self.ax_shape_properties.take();
-            axis.raw_ext = self.ax_raw_ext.take();
-            if self.is_date_ax {
-                axis.axis_type = AxisType::Date;
+            b"yVal" if self.in_ser_yval => {
+                self.in_ser_yval = false;
+                self.in_ser_val_num_ref = false;
             }
-            self.result.category_axis = Some(axis.clone());
-            if let Some(id) = self.ax_id.take() {
-                self.result.axes.push(ChartAxis {
-                    id,
-                    cross_id: self.ax_cross_id.take().unwrap_or(0),
-                    axis: axis,
+            b"numRef" if self.in_ser_val_num_ref => self.in_ser_val_num_ref = false,
+            b"f" if self.in_ser_val_num_ref_f => self.in_ser_val_num_ref_f = false,
+            b"numCache" if self.in_ser_val_num_cache => self.in_ser_val_num_cache = false,
+            b"pt" if self.in_ser_val_pt => self.in_ser_val_pt = false,
+            b"v" if self.in_ser_val_pt_v => self.in_ser_val_pt_v = false,
+            b"cat" if self.in_ser_cat => {
+                self.in_ser_cat = false;
+                self.in_ser_cat_ref = false;
+            }
+            b"xVal" if self.in_ser_xval => {
+                self.in_ser_xval = false;
+                self.in_ser_cat_ref = false;
+            }
+            b"strRef" | b"numRef" if self.in_ser_cat_ref => self.in_ser_cat_ref = false,
+            b"f" if self.in_ser_cat_ref_f => self.in_ser_cat_ref_f = false,
+            b"catAx" | b"dateAx" if self.in_cat_ax => {
+                let mut axis = Axis::new();
+                if !self.ax_title_text.is_empty() {
+                    axis = axis.with_title(&self.ax_title_text);
+                }
+                if let (Some(min), Some(max)) = (self.ax_min, self.ax_max) {
+                    axis = axis.with_bounds(min, max);
+                } else {
+                    axis.minimum = self.ax_min;
+                    axis.maximum = self.ax_max;
+                }
+                axis.number_format = self.ax_number_format.take();
+                axis.major_gridlines = self.ax_major_gridlines;
+                axis.minor_gridlines = self.ax_minor_gridlines;
+                axis.major_gridlines_shape_properties =
+                    self.ax_major_gridlines_shape_properties.take();
+                axis.minor_gridlines_shape_properties =
+                    self.ax_minor_gridlines_shape_properties.take();
+                axis.major_tick_mark = self.ax_major_tick_mark.take();
+                axis.minor_tick_mark = self.ax_minor_tick_mark.take();
+                axis.label_position = self.ax_label_position.take();
+                // An omitted c:delete is not "unspecified": Excel treats the
+                // axis as deleted. Recording that keeps a rewrite from
+                // silently making a hidden axis visible again.
+                axis.delete = Some(self.ax_delete.take().unwrap_or(true));
+                axis.crosses = self.ax_crosses.take();
+                axis.cross_between = self.ax_cross_between.take();
+                axis.position = self.ax_position.take();
+                axis.major_unit = self.ax_major_unit.take();
+                axis.minor_unit = self.ax_minor_unit.take();
+                axis.shape_properties = self.ax_shape_properties.take();
+                axis.raw_ext = self.ax_raw_ext.take();
+                if self.is_date_ax {
+                    axis.axis_type = AxisType::Date;
+                }
+                self.result.category_axis = Some(axis.clone());
+                if let Some(id) = self.ax_id.take() {
+                    self.result.axes.push(ChartAxis {
+                        id,
+                        cross_id: self.ax_cross_id.take().unwrap_or(0),
+                        axis,
+                    });
+                }
+                self.in_cat_ax = false;
+                self.ax_title_text.clear();
+            }
+            b"valAx" if self.in_val_ax => {
+                let mut axis = Axis::new();
+                if !self.ax_title_text.is_empty() {
+                    axis = axis.with_title(&self.ax_title_text);
+                }
+                if let (Some(min), Some(max)) = (self.ax_min, self.ax_max) {
+                    axis = axis.with_bounds(min, max);
+                } else {
+                    axis.minimum = self.ax_min;
+                    axis.maximum = self.ax_max;
+                }
+                axis.number_format = self.ax_number_format.take();
+                axis.major_gridlines = self.ax_major_gridlines;
+                axis.minor_gridlines = self.ax_minor_gridlines;
+                axis.major_gridlines_shape_properties =
+                    self.ax_major_gridlines_shape_properties.take();
+                axis.minor_gridlines_shape_properties =
+                    self.ax_minor_gridlines_shape_properties.take();
+                axis.major_tick_mark = self.ax_major_tick_mark.take();
+                axis.minor_tick_mark = self.ax_minor_tick_mark.take();
+                axis.label_position = self.ax_label_position.take();
+                // An omitted c:delete is not "unspecified": Excel treats the
+                // axis as deleted. Recording that keeps a rewrite from
+                // silently making a hidden axis visible again.
+                axis.delete = Some(self.ax_delete.take().unwrap_or(true));
+                axis.crosses = self.ax_crosses.take();
+                axis.cross_between = self.ax_cross_between.take();
+                axis.position = self.ax_position.take();
+                axis.major_unit = self.ax_major_unit.take();
+                axis.minor_unit = self.ax_minor_unit.take();
+                axis.shape_properties = self.ax_shape_properties.take();
+                axis.raw_ext = self.ax_raw_ext.take();
+                axis.axis_type = AxisType::Value;
+                self.result.value_axis = Some(axis.clone());
+                if let Some(id) = self.ax_id.take() {
+                    self.result.axes.push(ChartAxis {
+                        id,
+                        cross_id: self.ax_cross_id.take().unwrap_or(0),
+                        axis,
+                    });
+                }
+                self.in_val_ax = false;
+                self.ax_title_text.clear();
+            }
+            b"serAx" if self.in_ser_ax => {
+                let mut axis = Axis::new();
+                axis.axis_type = AxisType::Series;
+                if !self.ax_title_text.is_empty() {
+                    axis = axis.with_title(&self.ax_title_text);
+                }
+                if let (Some(min), Some(max)) = (self.ax_min, self.ax_max) {
+                    axis = axis.with_bounds(min, max);
+                } else {
+                    axis.minimum = self.ax_min;
+                    axis.maximum = self.ax_max;
+                }
+                axis.number_format = self.ax_number_format.take();
+                axis.major_gridlines = self.ax_major_gridlines;
+                axis.minor_gridlines = self.ax_minor_gridlines;
+                axis.major_gridlines_shape_properties =
+                    self.ax_major_gridlines_shape_properties.take();
+                axis.minor_gridlines_shape_properties =
+                    self.ax_minor_gridlines_shape_properties.take();
+                axis.major_tick_mark = self.ax_major_tick_mark.take();
+                axis.minor_tick_mark = self.ax_minor_tick_mark.take();
+                axis.label_position = self.ax_label_position.take();
+                // An omitted c:delete is not "unspecified": Excel treats the
+                // axis as deleted. Recording that keeps a rewrite from
+                // silently making a hidden axis visible again.
+                axis.delete = Some(self.ax_delete.take().unwrap_or(true));
+                axis.crosses = self.ax_crosses.take();
+                axis.cross_between = self.ax_cross_between.take();
+                axis.position = self.ax_position.take();
+                axis.major_unit = self.ax_major_unit.take();
+                axis.minor_unit = self.ax_minor_unit.take();
+                axis.shape_properties = self.ax_shape_properties.take();
+                axis.raw_ext = self.ax_raw_ext.take();
+                self.result.series_axis = Some(axis.clone());
+                if let Some(id) = self.ax_id.take() {
+                    self.result.axes.push(ChartAxis {
+                        id,
+                        cross_id: self.ax_cross_id.take().unwrap_or(0),
+                        axis,
+                    });
+                }
+                self.in_ser_ax = false;
+                self.ax_title_text.clear();
+            }
+            b"tx" if self.in_ax_title_tx => self.in_ax_title_tx = false,
+            b"rich" if self.in_ax_title_rich => self.in_ax_title_rich = false,
+            b"p" if self.in_ax_title_p && self.in_ax_title_rich => self.in_ax_title_p = false,
+            b"r" if self.in_ax_title_r => self.in_ax_title_r = false,
+            b"t" if self.in_ax_title_t => self.in_ax_title_t = false,
+            b"scaling" if self.in_ax_scaling => self.in_ax_scaling = false,
+            b"majorGridlines" if self.in_ax_major_gridlines => self.in_ax_major_gridlines = false,
+            b"minorGridlines" if self.in_ax_minor_gridlines => self.in_ax_minor_gridlines = false,
+            b"legend" if self.in_legend => {
+                let mut leg = Legend::new(self.legend_pos.unwrap_or(LegendPosition::Right));
+                if let Some(true) = self.legend_overlay {
+                    leg.overlay = true;
+                }
+                leg.shape_properties = self.legend_shape_properties.take();
+                self.result.legend = Some(leg);
+                self.in_legend = false;
+            }
+            b"ln" if self.in_sp_ln => {
+                self.sp_line = Some(ChartLine {
+                    width: self.sp_ln_width.take(),
+                    solid_fill: self.sp_ln_solid_fill.take(),
+                    no_fill: self.sp_ln_no_fill,
+                    dash_style: self.sp_ln_dash.take(),
                 });
+                self.in_sp_ln = false;
+                self.sp_ln_no_fill = false;
             }
-            self.in_cat_ax = false;
-            self.ax_title_text.clear();
-        }
-        b"valAx" if self.in_val_ax => {
-            let mut axis = Axis::new();
-            if !self.ax_title_text.is_empty() {
-                axis = axis.with_title(&self.ax_title_text);
-            }
-            if let (Some(min), Some(max)) = (self.ax_min, self.ax_max) {
-                axis = axis.with_bounds(min, max);
-            } else {
-                axis.minimum = self.ax_min;
-                axis.maximum = self.ax_max;
-            }
-            axis.number_format = self.ax_number_format.take();
-            axis.major_gridlines = self.ax_major_gridlines;
-            axis.minor_gridlines = self.ax_minor_gridlines;
-            axis.major_gridlines_shape_properties =
-                self.ax_major_gridlines_shape_properties.take();
-            axis.minor_gridlines_shape_properties =
-                self.ax_minor_gridlines_shape_properties.take();
-            axis.major_tick_mark = self.ax_major_tick_mark.take();
-            axis.minor_tick_mark = self.ax_minor_tick_mark.take();
-            axis.label_position = self.ax_label_position.take();
-            // An omitted c:delete is not "unspecified": Excel treats the
-            // axis as deleted. Recording that keeps a rewrite from
-            // silently making a hidden axis visible again.
-            axis.delete = Some(self.ax_delete.take().unwrap_or(true));
-            axis.crosses = self.ax_crosses.take();
-            axis.cross_between = self.ax_cross_between.take();
-            axis.position = self.ax_position.take();
-            axis.major_unit = self.ax_major_unit.take();
-            axis.minor_unit = self.ax_minor_unit.take();
-            axis.shape_properties = self.ax_shape_properties.take();
-            axis.raw_ext = self.ax_raw_ext.take();
-            axis.axis_type = AxisType::Value;
-            self.result.value_axis = Some(axis.clone());
-            if let Some(id) = self.ax_id.take() {
-                self.result.axes.push(ChartAxis {
-                    id,
-                    cross_id: self.ax_cross_id.take().unwrap_or(0),
-                    axis: axis,
-                });
-            }
-            self.in_val_ax = false;
-            self.ax_title_text.clear();
-        }
-        b"serAx" if self.in_ser_ax => {
-            let mut axis = Axis::new();
-            axis.axis_type = AxisType::Series;
-            if !self.ax_title_text.is_empty() {
-                axis = axis.with_title(&self.ax_title_text);
-            }
-            if let (Some(min), Some(max)) = (self.ax_min, self.ax_max) {
-                axis = axis.with_bounds(min, max);
-            } else {
-                axis.minimum = self.ax_min;
-                axis.maximum = self.ax_max;
-            }
-            axis.number_format = self.ax_number_format.take();
-            axis.major_gridlines = self.ax_major_gridlines;
-            axis.minor_gridlines = self.ax_minor_gridlines;
-            axis.major_gridlines_shape_properties =
-                self.ax_major_gridlines_shape_properties.take();
-            axis.minor_gridlines_shape_properties =
-                self.ax_minor_gridlines_shape_properties.take();
-            axis.major_tick_mark = self.ax_major_tick_mark.take();
-            axis.minor_tick_mark = self.ax_minor_tick_mark.take();
-            axis.label_position = self.ax_label_position.take();
-            // An omitted c:delete is not "unspecified": Excel treats the
-            // axis as deleted. Recording that keeps a rewrite from
-            // silently making a hidden axis visible again.
-            axis.delete = Some(self.ax_delete.take().unwrap_or(true));
-            axis.crosses = self.ax_crosses.take();
-            axis.cross_between = self.ax_cross_between.take();
-            axis.position = self.ax_position.take();
-            axis.major_unit = self.ax_major_unit.take();
-            axis.minor_unit = self.ax_minor_unit.take();
-            axis.shape_properties = self.ax_shape_properties.take();
-            axis.raw_ext = self.ax_raw_ext.take();
-            self.result.series_axis = Some(axis.clone());
-            if let Some(id) = self.ax_id.take() {
-                self.result.axes.push(ChartAxis {
-                    id,
-                    cross_id: self.ax_cross_id.take().unwrap_or(0),
-                    axis: axis,
-                });
-            }
-            self.in_ser_ax = false;
-            self.ax_title_text.clear();
-        }
-        b"tx" if self.in_ax_title_tx => self.in_ax_title_tx = false,
-        b"rich" if self.in_ax_title_rich => self.in_ax_title_rich = false,
-        b"p" if self.in_ax_title_p && self.in_ax_title_rich => self.in_ax_title_p = false,
-        b"r" if self.in_ax_title_r => self.in_ax_title_r = false,
-        b"t" if self.in_ax_title_t => self.in_ax_title_t = false,
-        b"scaling" if self.in_ax_scaling => self.in_ax_scaling = false,
-        b"majorGridlines" if self.in_ax_major_gridlines => self.in_ax_major_gridlines = false,
-        b"minorGridlines" if self.in_ax_minor_gridlines => self.in_ax_minor_gridlines = false,
-        b"legend" if self.in_legend => {
-            let mut leg = Legend::new(self.legend_pos.unwrap_or(LegendPosition::Right));
-            if let Some(true) = self.legend_overlay {
-                leg.overlay = true;
-            }
-            leg.shape_properties = self.legend_shape_properties.take();
-            self.result.legend = Some(leg);
-            self.in_legend = false;
-        }
-        b"ln" if self.in_sp_ln => {
-            self.sp_line = Some(ChartLine {
-                width: self.sp_ln_width.take(),
-                solid_fill: self.sp_ln_solid_fill.take(),
-                no_fill: self.sp_ln_no_fill,
-                dash_style: self.sp_ln_dash.take(),
-            });
-            self.in_sp_ln = false;
-            self.sp_ln_no_fill = false;
-        }
-        _ => {}
+            _ => {}
         }
     }
-
 }
 
 fn parse_chart_xml_inner<R: Read>(

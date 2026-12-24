@@ -11,11 +11,18 @@ use duke_sheets_core::CellError;
 
 /// The field's value in every record that meets the criteria. Without a field, which
 /// only the counting functions allow, each record counts as 1.
-fn database_filter(args: &[FormulaValue], field_is_optional: bool) -> Result<Vec<FormulaValue>, FormulaValue> {
+fn database_filter(
+    args: &[FormulaValue],
+    field_is_optional: bool,
+) -> Result<Vec<FormulaValue>, FormulaValue> {
     let [database, field, criteria] = args else {
         return Err(FormulaValue::Error(CellError::Value));
     };
-    if let Some(error) = database.get_error().or(field.get_error()).or(criteria.get_error()) {
+    if let Some(error) = database
+        .get_error()
+        .or(field.get_error())
+        .or(criteria.get_error())
+    {
         return Err(FormulaValue::Error(error));
     }
     let (database, criteria) = (View::new(database), View::new(criteria));
@@ -27,19 +34,34 @@ fn database_filter(args: &[FormulaValue], field_is_optional: bool) -> Result<Vec
 
     // Rows past the stored ones are blank, and no table goes on after blank rows.
     Ok((1..database.stored().0)
-        .filter(|&row| (0..database.stored().1).any(|col| !matches!(database.at(row, col), FormulaValue::Empty)))
+        .filter(|&row| {
+            (0..database.stored().1)
+                .any(|col| !matches!(database.at(row, col), FormulaValue::Empty))
+        })
         .filter(|&row| {
             alternatives.iter().any(|conditions| {
-                conditions.iter().all(|(col, matcher)| col.is_some_and(|col| matcher.matches(database.at(row, col))))
+                conditions.iter().all(|(col, matcher)| {
+                    col.is_some_and(|col| matcher.matches(database.at(row, col)))
+                })
             })
         })
-        .map(|row| field.map_or(FormulaValue::Number(1.0), |col| database.at(row, col).clone()))
+        .map(|row| {
+            field.map_or(FormulaValue::Number(1.0), |col| {
+                database.at(row, col).clone()
+            })
+        })
         .collect())
 }
 
 /// The column with this heading.
 fn column_named(name: &str, database: &View) -> Option<usize> {
-    (0..database.stored().1).find(|&col| database.at(0, col).as_string().trim().eq_ignore_ascii_case(name.trim()))
+    (0..database.stored().1).find(|&col| {
+        database
+            .at(0, col)
+            .as_string()
+            .trim()
+            .eq_ignore_ascii_case(name.trim())
+    })
 }
 
 fn field_column(field: &FormulaValue, database: &View) -> Option<usize> {
@@ -319,11 +341,23 @@ mod tests {
 
     #[test]
     fn criteria_follow_sumifs_but_text_matches_beginnings() {
-        assert_eq!(eval_db("DSUM", "3", r#"{"Tree";"Ch"}"#), FormulaValue::Number(14.0));
-        assert_eq!(eval_db("DSUM", "3", r#"{"Tree";"=Ch"}"#), FormulaValue::Number(0.0));
-        assert_eq!(eval_db("DCOUNT", "", r#"{"Tree";"Apple"}"#), FormulaValue::Number(3.0));
+        assert_eq!(
+            eval_db("DSUM", "3", r#"{"Tree";"Ch"}"#),
+            FormulaValue::Number(14.0)
+        );
+        assert_eq!(
+            eval_db("DSUM", "3", r#"{"Tree";"=Ch"}"#),
+            FormulaValue::Number(0.0)
+        );
+        assert_eq!(
+            eval_db("DCOUNT", "", r#"{"Tree";"Apple"}"#),
+            FormulaValue::Number(3.0)
+        );
         // Two conditions in a row both have to hold.
-        assert_eq!(eval_db("DCOUNT", "2", r#"{"Tree","Height";"Apple",">10"}"#), FormulaValue::Number(2.0));
+        assert_eq!(
+            eval_db("DCOUNT", "2", r#"{"Tree","Height";"Apple",">10"}"#),
+            FormulaValue::Number(2.0)
+        );
     }
 
     #[test]

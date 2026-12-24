@@ -11,7 +11,6 @@ use duke_sheets_core::style::{
 };
 use duke_sheets_core::Workbook;
 
-
 use crate::biff12::color::{encode_brt_color, AUTO_FOREGROUND_INDEXED};
 use crate::biff12::{encode_wide_str, records, RecordWriter};
 use crate::error::XlsbResult;
@@ -478,8 +477,8 @@ fn collect_dxf_styles(workbook: &Workbook) -> Vec<Style> {
         for rule in ws.conditional_formats() {
             if let Some(ref fmt) = rule.format {
                 let key = style_hash(fmt);
-                if !seen.contains_key(&key) {
-                    seen.insert(key, dxf_styles.len());
+                if let std::collections::hash_map::Entry::Vacant(e) = seen.entry(key) {
+                    e.insert(dxf_styles.len());
                     dxf_styles.push(fmt.clone());
                 }
             }
@@ -488,8 +487,8 @@ fn collect_dxf_styles(workbook: &Workbook) -> Vec<Style> {
     if workbook_has_color_filter(workbook) {
         let style = color_filter_dxf_style();
         let key = style_hash(&style);
-        if !seen.contains_key(&key) {
-            seen.insert(key, dxf_styles.len());
+        if let std::collections::hash_map::Entry::Vacant(e) = seen.entry(key) {
+            e.insert(dxf_styles.len());
             dxf_styles.push(style);
         }
     }
@@ -519,7 +518,9 @@ fn build_dxf_mapping(workbook: &Workbook, dxf_styles: &[Style]) -> DxfMapping {
     }
 
     let color_filter_dxf_id = if workbook_has_color_filter(workbook) {
-        style_to_idx.get(&style_hash(&color_filter_dxf_style())).copied()
+        style_to_idx
+            .get(&style_hash(&color_filter_dxf_style()))
+            .copied()
     } else {
         None
     };
@@ -645,8 +646,8 @@ fn fill_pattern_byte(fill: &FillStyle) -> Option<u8> {
 
 fn fill_fg_color(fill: &FillStyle) -> Option<Color> {
     match fill {
-        FillStyle::Solid { color } => Some(color.clone()),
-        FillStyle::Pattern { foreground, .. } => Some(foreground.clone()),
+        FillStyle::Solid { color } => Some(*color),
+        FillStyle::Pattern { foreground, .. } => Some(*foreground),
         _ => None,
     }
 }

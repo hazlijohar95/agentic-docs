@@ -191,7 +191,7 @@ fn test_roundtrip_preserves_cell_style_xfs_and_named_styles() {
     assert!(snapshot.named_styles.iter().any(|name| name == "Normal"));
     assert!(snapshot.named_styles.iter().any(|name| name == "Heading 1"));
     assert!(snapshot.named_styles.iter().any(|name| name == "Currency"));
-    assert!(snapshot.cell_xf_ids.iter().any(|xf_id| *xf_id == 1));
+    assert!(snapshot.cell_xf_ids.contains(&1));
 
     cleanup_fixture(&path);
 }

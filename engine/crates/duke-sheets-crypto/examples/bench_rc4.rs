@@ -40,7 +40,7 @@ fn main() {
     }
     eprintln!(
         "legacy RC4 MD5 KDF: {:?} per block-key derivation",
-        t.elapsed() / iters as u32
+        t.elapsed() / iters
     );
 
     let t = Instant::now();
@@ -49,7 +49,7 @@ fn main() {
     }
     eprintln!(
         "RC4 CryptoAPI SHA-1 KDF (128-bit): {:?} per block-key derivation",
-        t.elapsed() / iters as u32
+        t.elapsed() / iters
     );
 
     let workbook_stream = extract_workbook_stream(&data).expect("parse CFB");

@@ -87,7 +87,7 @@ pub(crate) fn classify(stream: &[u8], direction: Direction) -> CryptoResult<Clas
                 Some(stream[cursor + 3]),
             ]);
             ciphertext.resize(ciphertext.len() + size, 0);
-            overlay.extend(std::iter::repeat(Some(0u8)).take(size));
+            overlay.extend(std::iter::repeat_n(Some(0u8), size));
             cursor = body_end;
             continue;
         }
@@ -110,11 +110,11 @@ pub(crate) fn classify(stream: &[u8], direction: Direction) -> CryptoResult<Clas
             ciphertext.extend_from_slice(&[0, 0, 0, 0]);
             overlay.extend(stream[body_start..body_start + 4].iter().map(|b| Some(*b)));
             ciphertext.extend_from_slice(&stream[body_start + 4..body_end]);
-            overlay.extend(std::iter::repeat(None).take(size - 4));
+            overlay.extend(std::iter::repeat_n(None, size - 4));
         } else {
             // Fully encrypted record body.
             ciphertext.extend_from_slice(&stream[body_start..body_end]);
-            overlay.extend(std::iter::repeat(None).take(size));
+            overlay.extend(std::iter::repeat_n(None, size));
         }
 
         cursor = body_end;
@@ -125,7 +125,7 @@ pub(crate) fn classify(stream: &[u8], direction: Direction) -> CryptoResult<Clas
     // record-aligned, so this is a defensive path.
     if cursor < stream.len() {
         ciphertext.extend_from_slice(&stream[cursor..]);
-        overlay.extend(std::iter::repeat(None).take(stream.len() - cursor));
+        overlay.extend(std::iter::repeat_n(None, stream.len() - cursor));
     }
 
     debug_assert_eq!(ciphertext.len(), stream.len());

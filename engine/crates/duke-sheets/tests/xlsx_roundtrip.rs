@@ -922,7 +922,7 @@ fn test_auto_filter_range_only() {
     let sheet = wb.worksheet_mut(0).unwrap();
 
     let range = CellRange::parse("A1:D10").unwrap();
-    sheet.set_auto_filter(Some(AutoFilter::new(range.clone())));
+    sheet.set_auto_filter(Some(AutoFilter::new(range)));
 
     let mut buf = Vec::new();
     XlsxWriter::write(&wb, Cursor::new(&mut buf)).unwrap();
@@ -1864,7 +1864,10 @@ fn roundtrip_dynamic_array_sequence() {
             "anchor cell should have cm=1 attribute"
         );
         // Excel wants the range on the formula, and plain values around it
-        assert!(sheet_xml.contains(r#"<f t="array" ref="A1:A3">_xlfn.SEQUENCE("#), "{sheet_xml}");
+        assert!(
+            sheet_xml.contains(r#"<f t="array" ref="A1:A3">_xlfn.SEQUENCE("#),
+            "{sheet_xml}"
+        );
         assert!(!sheet_xml.contains("cm=\"2\""));
     }
 
@@ -6569,7 +6572,10 @@ fn defined_name_order_survives_a_round_trip() {
             .expect("define");
     }
     let authored: Vec<String> = wb.named_ranges().iter().map(|n| n.name.clone()).collect();
-    assert_eq!(authored, names, "authoring order must be preserved in memory");
+    assert_eq!(
+        authored, names,
+        "authoring order must be preserved in memory"
+    );
 
     let write = |wb: &Workbook| {
         let mut buf = Vec::new();
@@ -6579,9 +6585,17 @@ fn defined_name_order_survives_a_round_trip() {
 
     let first = write(&wb);
     let reread = XlsxReader::read(Cursor::new(first.clone())).expect("read");
-    let after: Vec<String> = reread.named_ranges().iter().map(|n| n.name.clone()).collect();
+    let after: Vec<String> = reread
+        .named_ranges()
+        .iter()
+        .map(|n| n.name.clone())
+        .collect();
     assert_eq!(after, names, "the file's order must survive the round trip");
 
     // And so a second save reproduces the first byte for byte.
-    assert_eq!(write(&reread), first, "a second save must not reorder names");
+    assert_eq!(
+        write(&reread),
+        first,
+        "a second save must not reorder names"
+    );
 }

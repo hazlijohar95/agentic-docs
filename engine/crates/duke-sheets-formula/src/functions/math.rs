@@ -1494,7 +1494,8 @@ mod tests {
             data: vec![
                 vec![FormulaValue::Number(1.0), FormulaValue::Number(2.0)],
                 vec![FormulaValue::Number(3.0), FormulaValue::Number(4.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         assert_eq!(fn_sum(&[arr], &ctx).unwrap(), FormulaValue::Number(10.0));
@@ -1511,7 +1512,8 @@ mod tests {
                 vec![FormulaValue::Number(200000.0)],
                 vec![FormulaValue::Number(300000.0)],
                 vec![FormulaValue::Number(400000.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         let commissions = FormulaValue::Array {
@@ -1520,7 +1522,8 @@ mod tests {
                 vec![FormulaValue::Number(14000.0)],
                 vec![FormulaValue::Number(21000.0)],
                 vec![FormulaValue::Number(28000.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         // =SUMIF(values, ">160000", commissions) = 63000
@@ -1568,7 +1571,8 @@ mod tests {
                 vec![FormulaValue::Number(12.0)],
                 vec![FormulaValue::Number(10.0)],
                 vec![FormulaValue::Number(33.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         let products = FormulaValue::Array {
@@ -1581,7 +1585,8 @@ mod tests {
                 vec![FormulaValue::String("Bananas".to_string())],
                 vec![FormulaValue::String("Carrots".to_string())],
                 vec![FormulaValue::String("Carrots".to_string())],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         let salesperson = FormulaValue::Array {
@@ -1594,7 +1599,8 @@ mod tests {
                 vec![FormulaValue::String("Sarah".to_string())],
                 vec![FormulaValue::String("Tom".to_string())],
                 vec![FormulaValue::String("Sarah".to_string())],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         // Docs Ex1: =SUMIFS(A2:A9, B2:B9, "=A*", C2:C9, "Tom") = 20
@@ -1637,7 +1643,8 @@ mod tests {
                 vec![FormulaValue::Number(3.0), FormulaValue::Number(4.0)],
                 vec![FormulaValue::Number(8.0), FormulaValue::Number(6.0)],
                 vec![FormulaValue::Number(1.0), FormulaValue::Number(9.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         let b = FormulaValue::Array {
@@ -1645,7 +1652,8 @@ mod tests {
                 vec![FormulaValue::Number(2.0), FormulaValue::Number(7.0)],
                 vec![FormulaValue::Number(6.0), FormulaValue::Number(7.0)],
                 vec![FormulaValue::Number(5.0), FormulaValue::Number(3.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         assert_eq!(num(fn_sumproduct(&[a.clone(), b], &ctx).unwrap()), 156.0);
@@ -1664,7 +1672,8 @@ mod tests {
             data: vec![
                 vec![FormulaValue::Number(1.0)],
                 vec![FormulaValue::Number(2.0)],
-            ].into(),
+            ]
+            .into(),
             source: None,
         };
         assert_eq!(
@@ -1679,7 +1688,7 @@ mod tests {
     fn test_rand_docs() {
         let ctx = EvaluationContext::simple();
         let v = num(fn_rand(&[], &ctx).unwrap());
-        assert!(v >= 0.0 && v < 1.0);
+        assert!((0.0..1.0).contains(&v));
     }
 
     #[test]
@@ -1691,7 +1700,7 @@ mod tests {
             &ctx,
         )
         .unwrap());
-        assert!(v >= 1.0 && v <= 100.0);
+        assert!((1.0..=100.0).contains(&v));
         assert_eq!(v, v.floor()); // must be integer
                                   // =RANDBETWEEN(-1, 1) -> integer in [-1, 1]
         let v = num(fn_randbetween(
@@ -1699,7 +1708,7 @@ mod tests {
             &ctx,
         )
         .unwrap());
-        assert!(v >= -1.0 && v <= 1.0);
+        assert!((-1.0..=1.0).contains(&v));
         assert_eq!(v, v.floor());
         // bottom > top -> #NUM!
         assert_eq!(

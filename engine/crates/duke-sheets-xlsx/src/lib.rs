@@ -8,9 +8,9 @@ pub mod reader;
 pub mod writer;
 
 mod opc;
+mod pivots;
 mod styles;
 mod text;
-mod pivots;
 
 pub use error::{XlsxError, XlsxResult};
 pub use opc::{XlsxDiagnostic, XlsxDiagnosticCode, XlsxDiagnosticSeverity, XlsxPackagePolicy};
@@ -32,10 +32,19 @@ pub fn export_roundtrip_snapshot(workbook: &duke_sheets_core::Workbook) -> Round
     }
 }
 
-pub fn restore_roundtrip_snapshot(workbook: &duke_sheets_core::Workbook, snapshot: RoundtripSnapshot) {
-    if let Some(styles) = snapshot.styles { styles::register_roundtrip_style_data(workbook, styles); }
-    if let Some(theme) = snapshot.theme { styles::register_roundtrip_theme_data(workbook, theme); }
-    if let Some(pivots) = snapshot.pivots { pivots::register_roundtrip(workbook, pivots); }
+pub fn restore_roundtrip_snapshot(
+    workbook: &duke_sheets_core::Workbook,
+    snapshot: RoundtripSnapshot,
+) {
+    if let Some(styles) = snapshot.styles {
+        styles::register_roundtrip_style_data(workbook, styles);
+    }
+    if let Some(theme) = snapshot.theme {
+        styles::register_roundtrip_theme_data(workbook, theme);
+    }
+    if let Some(pivots) = snapshot.pivots {
+        pivots::register_roundtrip(workbook, pivots);
+    }
 }
 
 pub mod viewer;

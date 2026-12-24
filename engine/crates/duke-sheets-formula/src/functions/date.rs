@@ -851,9 +851,15 @@ pub fn fn_yearfrac(args: &[FormulaValue], ctx: &EvaluationContext) -> FormulaRes
                 let has_leap_day = (sy == ey && is_leap_gregorian(sy))
                     || (sy != ey && is_leap_gregorian(sy) && (sm, sd) <= (2, 29))
                     || (sy != ey && is_leap_gregorian(ey) && (em, ed) >= (2, 29));
-                if has_leap_day { 366.0 } else { 365.0 }
+                if has_leap_day {
+                    366.0
+                } else {
+                    365.0
+                }
             } else {
-                let days: i64 = (sy..=ey).map(|year| if is_leap_gregorian(year) { 366 } else { 365 }).sum();
+                let days: i64 = (sy..=ey)
+                    .map(|year| if is_leap_gregorian(year) { 366 } else { 365 })
+                    .sum();
                 days as f64 / f64::from(ey - sy + 1)
             };
             (e - s) as f64 / year_length
@@ -1582,7 +1588,6 @@ mod tests {
         // Microsoft docs: DATEVALUE function
         // https://support.microsoft.com/en-us/office/datevalue-function-df8b07d4-7761-4a93-bc33-b7471bbff252
 
-
         // =DATEVALUE("8/22/2011") → 40777
         assert_eq!(
             eval("=DATEVALUE(\"8/22/2011\")").unwrap(),
@@ -1608,7 +1613,6 @@ mod tests {
             FormulaValue::Number(40850.0)
         );
 
-
         // =DATEVALUE("1/1/2008") returns 39448
         assert_eq!(
             eval("=DATEVALUE(\"1/1/2008\")").unwrap(),
@@ -1628,7 +1632,6 @@ mod tests {
             eval("=DATEVALUE(\"30-Jan-2008\")").unwrap(),
             FormulaValue::Number(39477.0)
         );
-
 
         // "January 1, 1900 is serial number 1"
         assert_eq!(
@@ -2237,7 +2240,7 @@ mod tests {
         // The fractional part should be in [0.0, 1.0).
         let frac = now_val.fract();
         assert!(
-            frac >= 0.0 && frac < 1.0,
+            (0.0..1.0).contains(&frac),
             "Time fraction should be in [0,1), got {frac}"
         );
 
@@ -2333,14 +2336,14 @@ mod tests {
         // Docs example: =DAY(TODAY()) returns the current day of the month (1-31).
         let day = number(eval("=DAY(TODAY())").unwrap());
         assert!(
-            day >= 1.0 && day <= 31.0,
+            (1.0..=31.0).contains(&day),
             "DAY(TODAY()) should be 1..31, got {day}"
         );
 
         // Docs example: =MONTH(TODAY()) returns the current month of the year (1-12).
         let month = number(eval("=MONTH(TODAY())").unwrap());
         assert!(
-            month >= 1.0 && month <= 12.0,
+            (1.0..=12.0).contains(&month),
             "MONTH(TODAY()) should be 1..12, got {month}"
         );
 
@@ -2348,7 +2351,7 @@ mod tests {
         // "returns the person's age as of this year's birthday"
         let year = number(eval("=YEAR(TODAY())").unwrap());
         assert!(
-            year >= 2025.0 && year <= 9999.0,
+            (2025.0..=9999.0).contains(&year),
             "YEAR(TODAY()) should be recent, got {year}"
         );
         let age = number(eval("=YEAR(TODAY())-1963").unwrap());

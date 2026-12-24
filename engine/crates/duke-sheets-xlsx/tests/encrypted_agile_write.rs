@@ -22,7 +22,7 @@ fn build_workbook() -> Workbook {
 fn assert_workbook_contents(wb: &Workbook) {
     let ws = wb.worksheet(0).expect("sheet 0");
     assert_eq!(
-        ws.get_value("A1").unwrap().as_string().as_deref(),
+        ws.get_value("A1").unwrap().as_string(),
         Some("hello agile write")
     );
     assert_eq!(ws.get_value("B1").unwrap().as_number(), Some(1234.5));
@@ -41,8 +41,14 @@ fn write_then_read_agile_round_trips_workbook_contents() {
         "encrypted output must be a CFB envelope"
     );
 
-    let opened = XlsxReader::read_bytes_with(&bytes, &XlsxReadOptions { password: Some(PASSWORD.to_string()), ..Default::default() })
-        .expect("decrypt with correct password must succeed");
+    let opened = XlsxReader::read_bytes_with(
+        &bytes,
+        &XlsxReadOptions {
+            password: Some(PASSWORD.to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("decrypt with correct password must succeed");
     assert_workbook_contents(&opened);
 }
 
@@ -52,8 +58,14 @@ fn write_then_read_agile_with_wrong_password_yields_bad_password() {
     let bytes =
         XlsxWriter::write_to_bytes_encrypted(&wb, PASSWORD, &EncryptionProfile::agile_default())
             .unwrap();
-    let err = XlsxReader::read_bytes_with(&bytes, &XlsxReadOptions { password: Some("not-the-pw".to_string()), ..Default::default() })
-        .expect_err("must reject wrong password");
+    let err = XlsxReader::read_bytes_with(
+        &bytes,
+        &XlsxReadOptions {
+            password: Some("not-the-pw".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect_err("must reject wrong password");
     assert!(
         matches!(err, XlsxError::BadPassword),
         "expected BadPassword, got {err:?}"
@@ -68,8 +80,14 @@ fn write_then_read_agile_aes128_round_trip() {
         spin_count: 100_000,
     };
     let bytes = XlsxWriter::write_to_bytes_encrypted(&wb, PASSWORD, &profile).unwrap();
-    let opened =
-        XlsxReader::read_bytes_with(&bytes, &XlsxReadOptions { password: Some(PASSWORD.to_string()), ..Default::default() }).expect("decrypt ok");
+    let opened = XlsxReader::read_bytes_with(
+        &bytes,
+        &XlsxReadOptions {
+            password: Some(PASSWORD.to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("decrypt ok");
     assert_workbook_contents(&opened);
 }
 
@@ -87,8 +105,14 @@ fn write_to_file_encrypted_writes_cfb_envelope() {
         &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1],
         "file at path must be a CFB envelope"
     );
-    let opened =
-        XlsxReader::read_file_with(&path, &XlsxReadOptions { password: Some(PASSWORD.to_string()), ..Default::default() }).expect("decrypt file");
+    let opened = XlsxReader::read_file_with(
+        &path,
+        &XlsxReadOptions {
+            password: Some(PASSWORD.to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("decrypt file");
     assert_workbook_contents(&opened);
 }
 
@@ -103,7 +127,13 @@ fn write_with_low_spincount_speeds_up_kdf() {
         spin_count: 10,
     };
     let bytes = XlsxWriter::write_to_bytes_encrypted(&wb, PASSWORD, &profile).unwrap();
-    let opened =
-        XlsxReader::read_bytes_with(&bytes, &XlsxReadOptions { password: Some(PASSWORD.to_string()), ..Default::default() }).expect("decrypt ok");
+    let opened = XlsxReader::read_bytes_with(
+        &bytes,
+        &XlsxReadOptions {
+            password: Some(PASSWORD.to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("decrypt ok");
     assert_workbook_contents(&opened);
 }

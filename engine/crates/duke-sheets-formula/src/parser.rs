@@ -482,15 +482,13 @@ impl<'a> FormulaParser<'a> {
         let start = self.pos;
 
         // Scan identifier/reference
-        while self
-            .peek_char()
-            .is_some_and(in_name)
-        {
+        while self.peek_char().is_some_and(in_name) {
             self.advance();
         }
 
         // Several sheets in a row: Jan:Dec!B5
-        if self.peek_char() == Some(':') && !matches!(self.current_token, Some(Token::SheetRef(_))) {
+        if self.peek_char() == Some(':') && !matches!(self.current_token, Some(Token::SheetRef(_)))
+        {
             let rest = &self.input[self.pos + 1..];
             let last = &rest[..rest.find(|c| !in_name(c)).unwrap_or(rest.len())];
             if !last.is_empty() && rest[last.len()..].starts_with('!') {
@@ -519,9 +517,7 @@ impl<'a> FormulaParser<'a> {
         // Check if it looks like a cell reference (letter(s) followed by number(s))
         // BUT if followed by '(' it's a function call (e.g., LOG10(100) is function, not cell ref)
         // AND if followed by '[' it's a table name for structured refs (e.g., Table1[Column])
-        if is_cell_reference(text)
-            && self.peek_char() != Some('(')
-            && self.peek_char() != Some('[')
+        if is_cell_reference(text) && self.peek_char() != Some('(') && self.peek_char() != Some('[')
         {
             return Token::CellRef(text.to_string());
         }
@@ -829,11 +825,19 @@ impl<'a> FormulaParser<'a> {
                 return Ok(FormulaExpr::RangeRef(RangeReference { sheet, range }));
             }
 
-            if let (FormulaExpr::ExternalRef(first), FormulaExpr::CellRef(CellReference { sheet: None, address })) =
-                (&left, &right)
+            if let (
+                FormulaExpr::ExternalRef(first),
+                FormulaExpr::CellRef(CellReference {
+                    sheet: None,
+                    address,
+                }),
+            ) = (&left, &right)
             {
                 let area = CellRange::new(first.area.start, *address);
-                return Ok(FormulaExpr::ExternalRef(ExternalReference { area, ..first.clone() }));
+                return Ok(FormulaExpr::ExternalRef(ExternalReference {
+                    area,
+                    ..first.clone()
+                }));
             }
 
             return Ok(FormulaExpr::BinaryOp {
@@ -1051,7 +1055,10 @@ impl<'a> FormulaParser<'a> {
 
     fn parse_sheet_reference(&mut self, sheet: String) -> FormulaResult<FormulaExpr> {
         // Quotes go around the workbook too: 'C:\\Budget\\[Plan.xlsx]Q 1'!A1
-        if let Some((book, sheet)) = sheet.split_once('[').and_then(|(_, rest)| rest.split_once(']')) {
+        if let Some((book, sheet)) = sheet
+            .split_once('[')
+            .and_then(|(_, rest)| rest.split_once(']'))
+        {
             return self.parse_external_reference(book.to_string(), sheet.to_string());
         }
         match self.current_token().clone() {
@@ -1071,12 +1078,17 @@ impl<'a> FormulaParser<'a> {
                     self.consume();
                     let last = self.parse_primary()?;
                     if let Some(range) = whole_lines(&first, &last) {
-                        return Ok(FormulaExpr::RangeRef(RangeReference { sheet: Some(sheet), range }));
+                        return Ok(FormulaExpr::RangeRef(RangeReference {
+                            sheet: Some(sheet),
+                            range,
+                        }));
                     }
                 } else if let FormulaExpr::NameRef(name) = first {
                     return Ok(FormulaExpr::NameRef(format!("{sheet}!{name}")));
                 }
-                Err(FormulaError::Parse("Expected cell reference after sheet name".into()))
+                Err(FormulaError::Parse(
+                    "Expected cell reference after sheet name".into(),
+                ))
             }
             _ => Err(FormulaError::Parse(
                 "Expected cell reference after sheet name".into(),
@@ -1097,14 +1109,24 @@ impl<'a> FormulaParser<'a> {
     }
 
     /// What follows `[Book.xlsx]Sheet1!`.
-    fn parse_external_reference(&mut self, book: String, sheet: String) -> FormulaResult<FormulaExpr> {
+    fn parse_external_reference(
+        &mut self,
+        book: String,
+        sheet: String,
+    ) -> FormulaResult<FormulaExpr> {
         let area = match self.parse_sheet_reference(sheet.clone())? {
             FormulaExpr::CellRef(cell) => CellRange::new(cell.address, cell.address),
             FormulaExpr::RangeRef(range) => range.range,
-            FormulaExpr::NameRef(name) => return Ok(FormulaExpr::NameRef(format!("[{book}]{name}"))),
+            FormulaExpr::NameRef(name) => {
+                return Ok(FormulaExpr::NameRef(format!("[{book}]{name}")))
+            }
             other => return Ok(other),
         };
-        Ok(FormulaExpr::ExternalRef(ExternalReference { book, sheet: Some(sheet), area }))
+        Ok(FormulaExpr::ExternalRef(ExternalReference {
+            book,
+            sheet: Some(sheet),
+            area,
+        }))
     }
 
     /// Parse a bracket expression at expression start (no preceding table name).
@@ -1124,7 +1146,11 @@ impl<'a> FormulaParser<'a> {
                     FormulaError::Parse(format!("Invalid cell reference '{}': {}", ref_str, e))
                 })?;
                 let area = CellRange::new(address, address);
-                Ok(FormulaExpr::ExternalRef(ExternalReference { book: content, sheet: None, area }))
+                Ok(FormulaExpr::ExternalRef(ExternalReference {
+                    book: content,
+                    sheet: None,
+                    area,
+                }))
             }
             Token::Identifier(name) => {
                 self.consume();
@@ -1166,24 +1192,41 @@ impl<'a> FormulaParser<'a> {
 
     /// Parse the content of a structured reference bracket.
     /// `table` is the optional table name. `content` is the text between [ and ].
-    fn parse_structured_ref_content(&self, table: Option<String>, content: &str) -> FormulaResult<FormulaExpr> {
-        let mut reference = StructuredReference { table, column: None, last_column: None, specifiers: Vec::new() };
+    fn parse_structured_ref_content(
+        &self,
+        table: Option<String>,
+        content: &str,
+    ) -> FormulaResult<FormulaExpr> {
+        let mut reference = StructuredReference {
+            table,
+            column: None,
+            last_column: None,
+            specifiers: Vec::new(),
+        };
         let content = content.trim();
         // `[[#Headers],[Column1]]` has groups, `[Column1]`, `[#All]` and `[@Column1]` are one.
-        let groups = match content.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+        let groups = match content
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
             Some(inner) => Self::split_bracket_groups(inner),
             None => vec![content],
         };
         for group in groups {
             let mut group = group.trim();
             if group.starts_with('#') {
-                reference.specifiers.push(Self::parse_specifier_keyword(group)?);
+                reference
+                    .specifiers
+                    .push(Self::parse_specifier_keyword(group)?);
                 continue;
             }
             if let Some(columns) = group.strip_prefix('@') {
                 reference.specifiers.push(StructuredRefSpecifier::ThisRow);
                 group = columns.trim();
-                group = group.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).unwrap_or(group);
+                group = group
+                    .strip_prefix('[')
+                    .and_then(|rest| rest.strip_suffix(']'))
+                    .unwrap_or(group);
                 if group.is_empty() {
                     continue;
                 }
@@ -1256,28 +1299,45 @@ impl<'a> FormulaParser<'a> {
 /// `A1` to `XFD1048576`, with or without `$`. Anything beyond that is a name.
 pub(crate) fn is_cell_reference(text: &str) -> bool {
     let text = text.strip_prefix('$').unwrap_or(text);
-    let letters = text.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(text.len());
+    let letters = text
+        .find(|c: char| !c.is_ascii_alphabetic())
+        .unwrap_or(text.len());
     let (col, row) = text.split_at(letters);
     let row = row.strip_prefix('$').unwrap_or(row);
     (1..=3).contains(&col.len())
         && (col.len() < 3 || col.to_ascii_uppercase().as_str() <= "XFD")
         && row.bytes().all(|b| b.is_ascii_digit())
-        && row.parse().is_ok_and(|row: u32| (1..=duke_sheets_core::MAX_ROWS).contains(&row))
+        && row
+            .parse()
+            .is_ok_and(|row: u32| (1..=duke_sheets_core::MAX_ROWS).contains(&row))
 }
 
 /// `B:B`, `$C:$F`, `3:3` or `$3:$5` as a range.
 fn whole_lines(first: &FormulaExpr, last: &FormulaExpr) -> Option<CellRange> {
     let column = |expr: &FormulaExpr| {
-        let FormulaExpr::NameRef(name) = expr else { return None };
+        let FormulaExpr::NameRef(name) = expr else {
+            return None;
+        };
         let letters = name.strip_prefix('$').unwrap_or(name);
-        let is_column = (1..=3).contains(&letters.len()) && letters.bytes().all(|b| b.is_ascii_alphabetic());
-        let col = CellAddress::letters_to_column(letters).ok().filter(|_| is_column)?;
-        Some(CellAddress::with_absolute(0, col, true, name.starts_with('$')))
+        let is_column =
+            (1..=3).contains(&letters.len()) && letters.bytes().all(|b| b.is_ascii_alphabetic());
+        let col = CellAddress::letters_to_column(letters)
+            .ok()
+            .filter(|_| is_column)?;
+        Some(CellAddress::with_absolute(
+            0,
+            col,
+            true,
+            name.starts_with('$'),
+        ))
     };
     let row = |expr: &FormulaExpr| {
         let (number, absolute) = match expr {
             FormulaExpr::Number(number) if number.fract() == 0.0 => (*number, false),
-            FormulaExpr::NameRef(name) => (f64::from(name.strip_prefix('$')?.parse::<u32>().ok()?), true),
+            FormulaExpr::NameRef(name) => (
+                f64::from(name.strip_prefix('$')?.parse::<u32>().ok()?),
+                true,
+            ),
             _ => return None,
         };
         let valid = (1.0..=f64::from(duke_sheets_core::MAX_ROWS)).contains(&number);

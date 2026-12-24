@@ -14,10 +14,9 @@ use crate::error::{CryptoError, CryptoResult};
 /// feature; the `bindings/wasm` crate does so via its own `Cargo.toml`.
 pub(crate) fn fill_random(buf: &mut [u8]) -> CryptoResult<()> {
     getrandom::getrandom(buf).map_err(|e| {
-        CryptoError::Io(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            format!("OS random source failed: {e}"),
-        ))
+        CryptoError::Io(std::io::Error::other(format!(
+            "OS random source failed: {e}"
+        )))
     })
 }
 

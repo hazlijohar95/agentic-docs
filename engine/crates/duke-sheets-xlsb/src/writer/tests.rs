@@ -24,7 +24,8 @@ mod tests {
         ws.add_drawing(DrawingObject::raw(RawDrawing {
             bytes,
             rels: vec![],
-        })).unwrap();
+        }))
+        .unwrap();
     }
 
     fn raw_drawing_bytes(ws: &duke_sheets_core::Worksheet) -> Vec<&Vec<u8>> {
@@ -617,9 +618,11 @@ mod tests {
         let mut wb = Workbook::new();
         let ws = wb.worksheet_mut(0).unwrap();
         ws.set_cell_value_at(0, 0, "commented").unwrap();
-        ws.set_comment_at(0, 0, CellComment::new("Author1", "First comment")).unwrap();
+        ws.set_comment_at(0, 0, CellComment::new("Author1", "First comment"))
+            .unwrap();
         ws.set_cell_value_at(1, 1, "also commented").unwrap();
-        ws.set_comment_at(1, 1, CellComment::new("Author2", "Second comment")).unwrap();
+        ws.set_comment_at(1, 1, CellComment::new("Author2", "Second comment"))
+            .unwrap();
 
         let wb2 = round_trip(&wb);
         let ws2 = wb2.worksheet(0).unwrap();
@@ -884,7 +887,8 @@ mod tests {
         ws.set_auto_filter(Some(AutoFilter::new(
             duke_sheets_core::CellRange::parse("A1:B2").unwrap(),
         )));
-        ws.set_comment_at(0, 0, CellComment::new("Test", "A note")).unwrap();
+        ws.set_comment_at(0, 0, CellComment::new("Test", "A note"))
+            .unwrap();
         ws.set_hyperlink(
             "B1",
             Hyperlink {
@@ -1547,7 +1551,7 @@ mod tests {
         for s in 1..5 {
             wb.add_worksheet().unwrap();
             let ws = wb.worksheet_mut(s).unwrap();
-            ws.set_name(&format!("Sheet{}", s));
+            ws.set_name(format!("Sheet{}", s));
             ws.set_cell_value_at(0, 0, format!("sheet{}", s)).unwrap();
         }
 
@@ -1582,66 +1586,6 @@ mod tests {
             let s = wb2.worksheet(0).unwrap().cell_style_at(i, 0);
             assert!(s.is_some(), "Missing style on sheet0 row {}", i);
         }
-    }
-
-    fn count_xfs_in_binary(data: &[u8]) -> u32 {
-        use crate::biff12::records;
-        let mut iter = crate::biff12::RecordIter::new(std::io::Cursor::new(data));
-        let mut buf = Vec::new();
-        let mut in_cell_xfs = false;
-        let mut count = 0u32;
-        loop {
-            match iter.next_record(&mut buf) {
-                Ok((typ, _len)) => {
-                    if typ == records::BRT_BEGIN_CELL_XFS {
-                        in_cell_xfs = true;
-                        if buf.len() >= 4 {
-                            count = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
-                        }
-                    }
-                    if typ == records::BRT_END_CELL_XFS {
-                        break;
-                    }
-                    if in_cell_xfs && typ == records::BRT_XF {}
-                }
-                Err(_) => break,
-            }
-        }
-        count
-    }
-
-    fn max_style_ref_in_binary(data: &[u8]) -> u32 {
-        use crate::biff12::records;
-        let cell_records: &[u16] = &[
-            records::BRT_CELL_BLANK,
-            records::BRT_CELL_RK,
-            records::BRT_CELL_ERROR,
-            records::BRT_CELL_BOOL,
-            records::BRT_CELL_REAL,
-            records::BRT_CELL_ST,
-            records::BRT_CELL_ISST,
-            records::BRT_FMLA_STRING,
-            records::BRT_FMLA_NUM,
-            records::BRT_FMLA_BOOL,
-            records::BRT_FMLA_ERROR,
-        ];
-        let mut iter = crate::biff12::RecordIter::new(std::io::Cursor::new(data));
-        let mut buf = Vec::new();
-        let mut max_ref = 0u32;
-        loop {
-            match iter.next_record(&mut buf) {
-                Ok((typ, len)) => {
-                    if cell_records.contains(&typ) && len >= 8 && buf.len() >= 7 {
-                        let sr = u32::from_le_bytes([buf[4], buf[5], buf[6], 0]);
-                        if sr > max_ref {
-                            max_ref = sr;
-                        }
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-        max_ref
     }
 
     #[test]
@@ -2075,7 +2019,7 @@ mod tests {
         assert_eq!(begin_formats.len(), 3);
         assert!(begin_formats
             .iter()
-            .all(|payload| &payload[..4] == 1u32.to_le_bytes()));
+            .all(|payload| payload[..4] == 1u32.to_le_bytes()));
         assert_eq!(
             u32::from_le_bytes(begin_formats[0][20..24].try_into().unwrap()),
             0
@@ -3022,7 +2966,8 @@ mod tests {
         let count = kinds.len();
         for (i, kind) in kinds.iter().enumerate() {
             let row = 1 + 2 * i as u32;
-            ws.add_form_control(FormControl::new(kind.clone()), anchor(1, row, 3, row + 1)).unwrap();
+            ws.add_form_control(FormControl::new(kind.clone()), anchor(1, row, 3, row + 1))
+                .unwrap();
         }
 
         let wb2 = round_trip(&wb);
@@ -3054,7 +2999,8 @@ mod tests {
 
         let mut wb = Workbook::new();
         let ws = wb.worksheet_mut(0).unwrap();
-        ws.set_comment_at(0, 0, CellComment::new("Author", "note")).unwrap();
+        ws.set_comment_at(0, 0, CellComment::new("Author", "note"))
+            .unwrap();
         ws.add_form_control(
             FormControl::new(FormControlKind::Checkbox {
                 caption: "check".into(),
@@ -3077,7 +3023,8 @@ mod tests {
                 },
                 edit_as: None,
             },
-        ).unwrap();
+        )
+        .unwrap();
 
         let wb2 = round_trip(&wb);
         let ws2 = wb2.worksheet(0).unwrap();
@@ -3146,7 +3093,8 @@ mod tests {
                 },
                 edit_as: None,
             },
-        ).unwrap();
+        )
+        .unwrap();
 
         let mut bytes = Vec::new();
         XlsbWriter::write(&wb, Cursor::new(&mut bytes)).unwrap();
@@ -3206,7 +3154,7 @@ mod tests {
             format_overrides: Vec::new(),
             print_settings: None,
             style: None,
-        preserved_rels: Vec::new(),
+            preserved_rels: Vec::new(),
             color_style: None,
             extensions: None,
             raw_extensions: Default::default(),
@@ -3215,7 +3163,8 @@ mod tests {
         let mut wb = Workbook::new();
         wb.worksheet_mut(0)
             .unwrap()
-            .add_chart_ex(chart_ex, duke_sheets_chart::DrawingAnchor::default()).unwrap();
+            .add_chart_ex(chart_ex, duke_sheets_chart::DrawingAnchor::default())
+            .unwrap();
 
         let mut bytes = Vec::new();
         XlsbWriter::write(&wb, Cursor::new(&mut bytes)).unwrap();
@@ -3242,9 +3191,7 @@ mod tests {
     /// 2.5.17 for CONTAINSTEXT, CFDateOper 2.5.12 for TIMEPERIOD*).
     #[test]
     fn cf_rule_records_use_spec_type_template_pairs() {
-        use duke_sheets_core::conditional_format::{
-            CfRuleType, ConditionalFormatRule, TimePeriod,
-        };
+        use duke_sheets_core::conditional_format::{CfRuleType, ConditionalFormatRule, TimePeriod};
         use std::io::Read;
 
         let mut wb = Workbook::new();
@@ -3280,7 +3227,7 @@ mod tests {
         for (i, rule_type) in rules.into_iter().enumerate() {
             ws.add_conditional_format(
                 ConditionalFormatRule::new(rule_type)
-                    .with_range(range.clone())
+                    .with_range(range)
                     .with_priority((i + 1) as u32),
             );
         }

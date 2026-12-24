@@ -1,7 +1,7 @@
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 
-use duke_sheets_formula::file_text::to_file;
 use crate::styles::XlsxStyleTable;
+use duke_sheets_formula::file_text::to_file;
 
 use super::{write_color_element, XlsxResult, XmlWriter};
 

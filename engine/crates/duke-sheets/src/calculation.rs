@@ -21,8 +21,8 @@
 //! ```
 
 use crate::{
-    evaluate, parse_formula, CellError, CellValue, EvaluationContext, FormulaExpr, FormulaValue, ImageInfo,
-    Result, Workbook,
+    evaluate, parse_formula, CellError, CellValue, EvaluationContext, FormulaExpr, FormulaValue,
+    ImageInfo, Result, Workbook,
 };
 use ahash::{AHashMap, AHashSet};
 use dashmap::DashMap;
@@ -289,7 +289,10 @@ struct RangeDependencyCache {
 
 impl RangeDependencyCache {
     fn new(workbook: &Workbook) -> Self {
-        let names = workbook.worksheets().enumerate().map(|(index, sheet)| (sheet.name().to_string(), index));
+        let names = workbook
+            .worksheets()
+            .enumerate()
+            .map(|(index, sheet)| (sheet.name().to_string(), index));
         Self {
             formulas: AHashMap::new(),
             constants: duke_sheets_formula::EvalCache::new(names.collect()),
@@ -683,7 +686,10 @@ fn parse_with_row_template_cache(
 ) -> (Option<FormulaExpr>, bool) {
     // Rows of a reference such as 3:3 don't look like cell references, so the template
     // would treat formulas on different rows as the same one.
-    if text.split(':').skip(1).any(|rest| rest.trim_start_matches('$').starts_with(|c: char| c.is_ascii_digit())) {
+    if text.split(':').skip(1).any(|rest| {
+        rest.trim_start_matches('$')
+            .starts_with(|c: char| c.is_ascii_digit())
+    }) {
         let ast = parse_formula(text).ok();
         let volatile = check_volatile && ast.as_ref().is_some_and(contains_volatile_function);
         return (ast, volatile);
@@ -931,7 +937,9 @@ impl CalculationEngine {
                     .formula_cells()
                     .filter(|&(row, col, _)| {
                         // We can't work out data tables, so they keep the values from the file.
-                        !sheet.formula_data_at(row, col).is_some_and(|formula| formula.is_data_table())
+                        !sheet
+                            .formula_data_at(row, col)
+                            .is_some_and(|formula| formula.is_data_table())
                     })
                     .collect();
                 if cells.is_empty() {
@@ -994,8 +1002,9 @@ impl CalculationEngine {
                     if let Some(ast) = ast_opt {
                         let named = with_cells_behind(&ast, workbook, key);
                         let dependencies = named.as_ref().unwrap_or(&ast);
-                        let is_volatile =
-                            is_volatile || (check_volatile && named.as_ref().is_some_and(contains_volatile_function));
+                        let is_volatile = is_volatile
+                            || (check_volatile
+                                && named.as_ref().is_some_and(contains_volatile_function));
                         if scoped {
                             for ref_sheet in extract_sheet_refs(dependencies, workbook) {
                                 if !included.contains(&ref_sheet) {
@@ -1025,7 +1034,9 @@ impl CalculationEngine {
 
     /// The expression to read a cell's references from.
     fn dependencies(&self, cell: &CellKey) -> &FormulaExpr {
-        self.named_dependencies.get(cell).unwrap_or_else(|| &self.parsed_formulas[cell])
+        self.named_dependencies
+            .get(cell)
+            .unwrap_or_else(|| &self.parsed_formulas[cell])
     }
 
     /// Build the evaluation plan via iterative post-order DFS.
@@ -1059,10 +1070,7 @@ impl CalculationEngine {
             .map(|(i, &k)| (k, i as u32))
             .collect();
         // Dense-indexed AST table: avoids AHashMap lookups during DFS.
-        let asts: Vec<&FormulaExpr> = seed_order
-            .iter()
-            .map(|k| self.dependencies(k))
-            .collect();
+        let asts: Vec<&FormulaExpr> = seed_order.iter().map(|k| self.dependencies(k)).collect();
         let t_dep = now();
         let (precedents, input_ranges, value_sensitive_ranges) = build_dense_precedents(
             &seed_order,
@@ -1223,8 +1231,11 @@ impl CalculationEngine {
         }
 
         // Cells that a spill no longer reaches change too.
-        let previous_spills: Vec<SensitiveRange> =
-            plan.eval_order.iter().filter_map(|cell| spill_of(workbook, *cell)).collect();
+        let previous_spills: Vec<SensitiveRange> = plan
+            .eval_order
+            .iter()
+            .filter_map(|cell| spill_of(workbook, *cell))
+            .collect();
 
         if use_parallel {
             #[cfg(feature = "parallel")]
@@ -1281,7 +1292,8 @@ impl CalculationEngine {
         // Circular reference cells are evaluated normally - their self-references
         // read the cached value from the file (the "previous iteration" result).
         // This handles the common Excel pattern =IF(cond, val, SELF) correctly.
-        let Some((result, was_error)) = self.evaluate_formula(workbook, cell_key, eval_cache) else {
+        let Some((result, was_error)) = self.evaluate_formula(workbook, cell_key, eval_cache)
+        else {
             return false;
         };
         stats.errors += usize::from(was_error);
@@ -1290,7 +1302,12 @@ impl CalculationEngine {
     }
 
     /// Record a spill range so that formulas reading it can be settled later.
-    fn record_spill(&self, workbook: &Workbook, cell_key: CellKey, spill_ranges: &mut Vec<SensitiveRange>) {
+    fn record_spill(
+        &self,
+        workbook: &Workbook,
+        cell_key: CellKey,
+        spill_ranges: &mut Vec<SensitiveRange>,
+    ) {
         spill_ranges.extend(spill_of(workbook, cell_key));
     }
 
@@ -1298,8 +1315,11 @@ impl CalculationEngine {
     /// formula spilled into, and those whose references are computed. Changes are
     /// followed to their dependents, and passes repeat until nothing changes.
     fn settle(&self, workbook: &mut Workbook, plan: &EvalPlan, mut spills: Vec<SensitiveRange>) {
-        let computed: Vec<bool> =
-            plan.idx_to_cell.iter().map(|cell| has_computed_reference(self.dependencies(cell))).collect();
+        let computed: Vec<bool> = plan
+            .idx_to_cell
+            .iter()
+            .map(|cell| has_computed_reference(self.dependencies(cell)))
+            .collect();
         if spills.is_empty() && !computed.contains(&true) {
             return;
         }
@@ -1320,7 +1340,13 @@ impl CalculationEngine {
                 };
                 let reads_spill = || match spill_of(workbook, *cell) {
                     // Its own spill is not something it reads.
-                    Some(own) => reads(&spills.iter().filter(|spill| **spill != own).copied().collect::<Vec<_>>()),
+                    Some(own) => reads(
+                        &spills
+                            .iter()
+                            .filter(|spill| **spill != own)
+                            .copied()
+                            .collect::<Vec<_>>(),
+                    ),
                     None => reads(&spills),
                 };
                 if !stale[index] && !reads_spill() {
@@ -1481,7 +1507,7 @@ impl CalculationEngine {
         let num_threads = self
             .options
             .max_threads
-            .unwrap_or_else(|| rayon::current_num_threads());
+            .unwrap_or_else(rayon::current_num_threads);
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(num_threads)
             .build()
@@ -1585,16 +1611,30 @@ impl CalculationEngine {
 
 /// The cells a formula's result covers, if it spilled.
 fn spill_of(workbook: &Workbook, cell: CellKey) -> Option<SensitiveRange> {
-    let (rows, cols) = workbook.worksheet(cell.sheet)?.get_spill_info(cell.row, cell.col)?.end_offsets();
-    Some((cell.sheet, cell.row, cell.col, cell.row + rows, cell.col + cols))
+    let (rows, cols) = workbook
+        .worksheet(cell.sheet)?
+        .get_spill_info(cell.row, cell.col)?
+        .end_offsets();
+    Some((
+        cell.sheet,
+        cell.row,
+        cell.col,
+        cell.row + rows,
+        cell.col + cols,
+    ))
 }
 
 /// Everything a formula currently shows: its whole array, or its one value.
 fn result_of(workbook: &Workbook, cell: CellKey) -> Option<Vec<Vec<CellValue>>> {
     let sheet = workbook.worksheet(cell.sheet)?;
-    match sheet.formula_data_at(cell.row, cell.col).and_then(|formula| formula.array_result.clone()) {
+    match sheet
+        .formula_data_at(cell.row, cell.col)
+        .and_then(|formula| formula.array_result.clone())
+    {
         Some(array) => Some(array),
-        None => Some(vec![vec![sheet.get_calculated_value_at(cell.row, cell.col)?.clone()]]),
+        None => Some(vec![vec![sheet
+            .get_calculated_value_at(cell.row, cell.col)?
+            .clone()]]),
     }
 }
 
@@ -1604,7 +1644,10 @@ fn spillable(result: FormulaValue) -> FormulaValue {
         FormulaValue::Sparse(array) => {
             // `=A:A` spills as far as column A has values.
             if array.tail_is(|value| matches!(value, FormulaValue::Empty)) {
-                spillable(FormulaValue::Array { data: array.data, source: None })
+                spillable(FormulaValue::Array {
+                    data: array.data,
+                    source: None,
+                })
             } else if array.rows.saturating_mul(array.cols) <= MAX_SPILL_CELLS {
                 array.expand()
             } else {
@@ -2503,7 +2546,9 @@ fn extract_sheet_refs_recursive(
 /// and can change between recalculations, so they count as volatile too.
 fn contains_volatile_function(expr: &FormulaExpr) -> bool {
     expr.any(&mut |expr| match expr {
-        FormulaExpr::Function { name, .. } => registry().get(name).is_some_and(|function| function.volatile),
+        FormulaExpr::Function { name, .. } => registry()
+            .get(name)
+            .is_some_and(|function| function.volatile),
         FormulaExpr::ExternalFunction { .. } => true,
         _ => false,
     })
@@ -2523,7 +2568,11 @@ fn has_computed_reference(expr: &FormulaExpr) -> bool {
 
 /// The formula together with the formulas of every name and the cells of every table it
 /// uses, or `None` if it uses none. Reading references from this finds those cells too.
-fn with_cells_behind(expr: &FormulaExpr, workbook: &Workbook, cell: CellKey) -> Option<FormulaExpr> {
+fn with_cells_behind(
+    expr: &FormulaExpr,
+    workbook: &Workbook,
+    cell: CellKey,
+) -> Option<FormulaExpr> {
     let ctx = EvaluationContext::new(Some(workbook), cell.sheet, cell.row, cell.col);
     let mut formulas = vec![expr.clone()];
     let mut seen = HashSet::new();
@@ -2534,11 +2583,19 @@ fn with_cells_behind(expr: &FormulaExpr, workbook: &Workbook, cell: CellKey) -> 
         formulas[next].any(&mut |expr| {
             match expr {
                 FormulaExpr::CellRef(_) | FormulaExpr::RangeRef(_) => {
-                    cells.extend(duke_sheets_formula::sheets::each_sheet(expr, workbook).into_iter().flatten());
+                    cells.extend(
+                        duke_sheets_formula::sheets::each_sheet(expr, workbook)
+                            .into_iter()
+                            .flatten(),
+                    );
                 }
-                FormulaExpr::StructuredRef(reference) => cells.extend(ctx.structured_cells(reference)),
+                FormulaExpr::StructuredRef(reference) => {
+                    cells.extend(ctx.structured_cells(reference))
+                }
                 FormulaExpr::NameRef(name) => names.push(name.clone()),
-                FormulaExpr::Function { name, .. } if registry().get(name).is_none() => names.push(name.clone()),
+                FormulaExpr::Function { name, .. } if registry().get(name).is_none() => {
+                    names.push(name.clone())
+                }
                 _ => {}
             }
             false
@@ -2736,7 +2793,10 @@ mod tests {
             external_fn: Some(Arc::new(|book, name, args| {
                 assert_eq!(book, "1");
                 assert_eq!(name, "TBLink");
-                assert_eq!(args, &["acct".to_string(), "7".to_string(), "3".to_string()]);
+                assert_eq!(
+                    args,
+                    &["acct".to_string(), "7".to_string(), "3".to_string()]
+                );
                 Some(FormulaValue::Number(99.0))
             })),
             ..Default::default()
@@ -2756,8 +2816,12 @@ mod tests {
     fn test_unresolved_external_function_preserves_cached_value() {
         let mut workbook = Workbook::new();
         let sheet = workbook.worksheet_mut(0).unwrap();
-        sheet.set_cell_formula("A1", r#"=[1]!TBLink("acct")"#).unwrap();
-        sheet.set_formula_result(0, 0, CellValue::Number(42.0)).unwrap();
+        sheet
+            .set_cell_formula("A1", r#"=[1]!TBLink("acct")"#)
+            .unwrap();
+        sheet
+            .set_formula_result(0, 0, CellValue::Number(42.0))
+            .unwrap();
 
         let stats = workbook.calculate().unwrap();
         assert_eq!(stats.errors, 0);

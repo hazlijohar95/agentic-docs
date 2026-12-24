@@ -316,7 +316,7 @@ mod tests {
     #[test]
     fn test_auto_filter_new() {
         let range = CellRange::parse("A1:D10").unwrap();
-        let af = AutoFilter::new(range.clone());
+        let af = AutoFilter::new(range);
         assert_eq!(af.range, range);
         assert!(af.filter_columns.is_empty());
     }

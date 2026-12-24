@@ -78,7 +78,9 @@ impl FormulaExpr {
             FormulaExpr::Function { args, .. } | FormulaExpr::ExternalFunction { args, .. } => {
                 args.iter().any(|arg| arg.any(test))
             }
-            FormulaExpr::Call { callee, args } => callee.any(test) || args.iter().any(|arg| arg.any(test)),
+            FormulaExpr::Call { callee, args } => {
+                callee.any(test) || args.iter().any(|arg| arg.any(test))
+            }
             FormulaExpr::Array(rows) => rows.iter().flatten().any(|cell| cell.any(test)),
             _ => false,
         }
@@ -147,7 +149,9 @@ impl StructuredReference {
             return Some((area.start.col, area.end.col));
         };
         let position = |name: &str| {
-            let is_named = |column: &TableColumn| column.name.trim().to_lowercase() == name.trim().to_lowercase();
+            let is_named = |column: &TableColumn| {
+                column.name.trim().to_lowercase() == name.trim().to_lowercase()
+            };
             Some(area.start.col + table.columns.iter().position(is_named)? as u16)
         };
         let first = position(first)?;

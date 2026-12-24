@@ -559,7 +559,9 @@ fn write_chart_style_color_parts<W: Write + Seek>(
     if let Some(ref part) = chart.color_style {
         let color_path = format!("xl/charts/colors{}.xml", chart_num);
         zip.start_file(&color_path, *options)?;
-        zip.write_all(&duke_sheets_chart::write::chart_color_style_part_bytes(part))?;
+        zip.write_all(&duke_sheets_chart::write::chart_color_style_part_bytes(
+            part,
+        ))?;
         overrides.push((format!("/{}", color_path), CT_CHART_COLOR_STYLE.to_string()));
         rels_xml.push_str(&format!(
             r#"<Relationship Id="rId{}" Type="{}" Target="colors{}.xml"/>"#,
@@ -588,9 +590,9 @@ fn write_chart_ex_style_color_parts<W: Write + Seek>(
 ) -> XlsbResult<()> {
     let style = match chart_ex.style {
         Some(ref part) => duke_sheets_chart::write::chart_style_part_bytes(part),
-        None => duke_sheets_chart::write::chart_style_bytes(
-            &duke_sheets_chart::ChartStyle::default(),
-        ),
+        None => {
+            duke_sheets_chart::write::chart_style_bytes(&duke_sheets_chart::ChartStyle::default())
+        }
     };
     let colors = match chart_ex.color_style {
         Some(ref part) => duke_sheets_chart::write::chart_color_style_part_bytes(part),

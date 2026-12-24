@@ -7,9 +7,9 @@ use std::io::{BufReader, Read};
 use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 
-use crate::text;
 use super::shared_strings::parse_rpr_element;
 use crate::error::{XlsxError, XlsxResult};
+use crate::text;
 use duke_sheets_core::comment::CellComment;
 use duke_sheets_core::rich_text::{RichTextRun, RunFont};
 use duke_sheets_core::{CellAddress, DrawingText};
