@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,6 +63,7 @@ test.each([["auto", "modern"], ["legacy", "legacy"]] as const)("a client that co
   expect(other.getInstructions()).toContain(folder);
   const { tools } = await other.listTools();
   expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint, annotations?.destructiveHint])).toEqual([
+    ["list_files", true, undefined],
     ["read_spreadsheet", true, undefined],
     ["start_budget_vs_actual", false, false],
     ["import_accounts", false, true],
@@ -105,6 +106,25 @@ test("never overwrites a file when creating one", async () => {
   writeFileSync(at("memo.docx"), "mine");
   expect(await call("create_document", { workbook: "before.xlsx", save_as: "memo.docx" })).toMatchObject({ isError: true, text: expect.stringContaining("already exists") });
   expect(readFileSync(at("memo.docx"), "utf8")).toBe("mine");
+});
+
+test("lists the files it can use, newest first, without those outside its folders", async () => {
+  mkdirSync(at("2026"));
+  writeFileSync(at("2026/actuals.CSV"), "a");
+  for (const name of ["memo.docx", "notes.txt", ".hidden.csv", "~$memo.docx"]) writeFileSync(at(name), "a");
+  symlinkSync(join(root, "outside.xlsx"), at("link.csv"));
+  utimesSync(at("memo.docx"), new Date(), new Date(Date.now() + 60_000));
+  try {
+    const [listed] = (await call("list_files", {})).answer.folders;
+    expect(listed).toMatchObject({ folder, notListed: 0, folders: [at("2026")] });
+    expect(listed.files[0].path).toBe(at("memo.docx"));
+    expect(listed.files.map(({ path }: { path: string }) => path).sort()).toEqual([at("after.xlsx"), at("before.xlsx"), at("memo.docx")]);
+    expect((await call("list_files", { folder: "2026" })).answer.folders[0].files).toMatchObject([{ path: at("2026/actuals.CSV") }]);
+    expect(await call("list_files", { folder: ".." })).toMatchObject({ isError: true, text: expect.stringContaining("outside the folders") });
+  } finally {
+    rmSync(at("2026"), { recursive: true });
+    rmSync(at("link.csv"));
+  }
 });
 
 test("stays inside its folders, also through links", async () => {

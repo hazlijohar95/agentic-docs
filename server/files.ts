@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { access, constants, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, constants, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { MOST_FILE_BYTES } from "./answer.ts";
+
+/** The files an agent can do something with. */
+const USABLE = /\.(xlsx|xlsm|xls|csv|docx|pptx)$/i;
+const MOST_LISTED = 200;
 
 export interface OpenedFile {
   /** Where the file really is, with links followed. */
@@ -27,6 +31,24 @@ export async function openFolders(names: string[]) {
 
   return {
     folders,
+
+    /** The usable files directly in a folder, newest first, and the folders in it. */
+    async list(path: string) {
+      const folder = await locate(path, false);
+      const files: { path: string; modified: string }[] = [];
+      const inside: string[] = [];
+      for (const name of await readdir(folder)) {
+        // Hidden files, and those Office keeps next to an open one.
+        if (/^(\.|~\$)/.test(name)) continue;
+        const full = join(folder, name);
+        // A link that is broken or leads outside can't be used either.
+        const found = await locate(full, false).then(stat).catch(() => null);
+        if (found?.isDirectory()) inside.push(full);
+        else if (found?.isFile() && USABLE.test(name)) files.push({ path: full, modified: found.mtime.toISOString() });
+      }
+      files.sort((a, b) => b.modified.localeCompare(a.modified));
+      return { folder, files: files.slice(0, MOST_LISTED), notListed: Math.max(0, files.length - MOST_LISTED), folders: inside.sort() };
+    },
 
     async read(path: string): Promise<OpenedFile> {
       const real = await locate(path, false);
