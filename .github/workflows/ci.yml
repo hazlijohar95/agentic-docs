@@ -28,6 +28,24 @@ jobs:
       - run: pnpm build
       - run: pnpm test
 
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@10.32.1
+      # The page uses the app's own code, whose types come from its packages.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: site
+      - run: pnpm run build
+        working-directory: site
+
   # Follows the README, so that hosting it yourself keeps working.
   docker:
     runs-on: ubuntu-latest

@@ -197,6 +197,20 @@ Its results are tested against answers read from Google Sheets, but it can still
 | To check | The text wasn't found, the value differs from it, or Claude was unsure. Shown in yellow. |
 | From an image | The page has no text layer, so code can't check it. The app shows the page but not the exact spot. |
 
+## Marketing page
+
+`site/` is the public page with the waitlist, a Cloudflare Worker with static files and a D1 database. It has its own packages, so run `pnpm install` here first and then in `site/`:
+
+```bash
+cd site && pnpm install
+pnpm dev          # http://127.0.0.1:5190
+pnpm run deploy   # builds it, and creates the database the first time
+```
+
+The demo at the top writes its memo and slides with the code of the app (`src/jobs/comparison-publication.ts`). Its totals are worked out in `site/src/demo/model.ts`, and `tests/site.test.ts` checks them against the spreadsheet engine. The app and the page share their fonts and colours in `src/theme.css`. Set `SITE_URL` in `site/vite.config.ts` to the public address, so that link previews have a picture.
+
+To read the waitlist, find the id with `pnpm exec cf d1 list` and run `pnpm exec cf d1 query <id> --sql "SELECT * FROM waitlist ORDER BY joined_at"`.
+
 ## Limits
 
 - Files up to 20 MB, one extraction at a time. Very long tables can exceed one response; the app then reports an error instead of returning part of the table.
