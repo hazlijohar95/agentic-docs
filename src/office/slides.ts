@@ -286,7 +286,7 @@ function tableXml(id: number, key: string, rows: Rows, widths: number[]): string
   const isNumber = columns.map((_, column) => holdsNumbers(rows, column));
   const none = ["L", "R", "T"].map((side) => `<a:ln${side} w="0"><a:noFill/></a:ln${side}>`).join("");
   const cell = (text: string, row: number, column: number) => {
-    const line = row ? '<a:lnB w="6350"><a:solidFill><a:srgbClr val="D8DFDB"/></a:solidFill></a:lnB>' : '<a:lnB w="19050"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:lnB>';
+    const line = row ? '<a:lnB w="6350"><a:solidFill><a:srgbClr val="E2E2E2"/></a:solidFill></a:lnB>' : '<a:lnB w="19050"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:lnB>';
     const align = isNumber[column] ? '<a:pPr algn="r"/>' : "";
     return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphsXml(text, { size: 14, bold: !row }, align)}</a:txBody><a:tcPr marL="72000" marR="72000" anchor="ctr">${none}${line}<a:noFill/></a:tcPr></a:tc>`;
   };

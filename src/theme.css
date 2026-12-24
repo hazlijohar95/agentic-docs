@@ -1,0 +1,35 @@
+/*
+  The look of the app and of the marketing page. To recolour both, change only the colours below.
+  Each is light-dark(light, dark), and follows the color-scheme of the part of the page it is used in.
+*/
+@font-face { font-family: OpenMono; src: url("./fonts/OpenMono-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: OpenMono; src: url("./fonts/OpenMono-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
+:root {
+  --bg: light-dark(#fbfbfb, #0c0c0c);
+  --raised: light-dark(#fff, #161616);
+  --fill: light-dark(#f0f0f0, #242424);
+  --fill-hover: light-dark(#e4e4e4, #2e2e2e);
+  --line: light-dark(#e2e2e2, #2e2e2e);
+  --line-strong: light-dark(#cfcfcf, #3a3a3a);
+  --strong: light-dark(#161616, #f5f5f5);
+  --text: light-dark(#5c5c5c, #aeaeae);
+  --weak: light-dark(#6b6b6b, #979797);
+  --brand: #1018eb; /* grounds and main buttons, the same in light and dark */
+  --brand-hover: #0c12b8;
+  --accent: light-dark(#1018eb, #9197ff);
+  --accent-fill: light-dark(#ebecff, #1c1f52);
+  --worse: light-dark(#c4342d, #ff8078);
+  --worse-fill: light-dark(#fcecea, #3a1a18);
+  --better: light-dark(#1018eb, #9197ff);
+  --check: light-dark(#ffe58a, #594700);
+
+  --mono: OpenMono, ui-monospace, Menlo, Consolas, monospace;
+  --sans: "Inter Variable", system-ui, sans-serif;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* Controls inside the product. */
+  --control: 28px;
+  --radius: 6px;
+  --control-shadow: 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.2)), 0 1px 1.5px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.3));
+}

@@ -3,6 +3,7 @@ import { jobs, plannedJobs } from "./jobs/index.ts";
 import type { Job } from "./jobs/job.ts";
 import { addressOf, KINDS, type OutputKind } from "./lib/kinds.ts";
 import { deleteFile, listFiles, type SavedFile } from "./lib/saved.ts";
+import { Mark } from "./Mark.tsx";
 
 const MOST_RECENT = 5;
 const savedOn = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -34,7 +35,9 @@ export function Home({ open, onStart, onBlank, onDocument, onBlankOutput, onOpen
   return (
     <div className="home">
       <div className="home-inner">
-        <p className="brand">Agentic Docs</p>
+        <p className="brand">
+          <Mark /> Agentic Docs
+        </p>
         <h1>What are you working on?</h1>
         {open && (
           <a className="continue" href={addressOf("workbook", open.id)}>
@@ -54,6 +57,21 @@ export function Home({ open, onStart, onBlank, onDocument, onBlankOutput, onOpen
             <strong>Tables from a document</strong>
             <span>Turn a PDF, scan or photo into rows, each linked to its source.</span>
             <span className="card-note">Uses Claude to read the file</span>
+          </button>
+        </div>
+
+        <div className="starts">
+          <button type="button" className="button" onClick={onOpenFile}>
+            Open a file
+          </button>
+          <button type="button" className="button" onClick={onBlank}>
+            Blank workbook
+          </button>
+          <button type="button" className="button" onClick={() => onBlankOutput("document")}>
+            Blank document
+          </button>
+          <button type="button" className="button" onClick={() => onBlankOutput("slides")}>
+            Blank slides
           </button>
         </div>
 
@@ -79,22 +97,6 @@ export function Home({ open, onStart, onBlank, onDocument, onBlankOutput, onOpen
             )}
           </>
         )}
-
-        <h2>Start with a file</h2>
-        <div className="starts">
-          <button type="button" className="button" onClick={onOpenFile}>
-            Open a file
-          </button>
-          <button type="button" className="button" onClick={onBlank}>
-            Blank workbook
-          </button>
-          <button type="button" className="button" onClick={() => onBlankOutput("document")}>
-            Blank document
-          </button>
-          <button type="button" className="button" onClick={() => onBlankOutput("slides")}>
-            Blank slides
-          </button>
-        </div>
 
         <h2>Planned</h2>
         <ul className="planned">
