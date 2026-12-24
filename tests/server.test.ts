@@ -17,7 +17,7 @@ function post(extract: Extract, file = new File(["%PDF"], "a.pdf", { type: "appl
   const body = new FormData();
   body.set("file", file);
   body.set("instructions", " line items ");
-  return createApp(extract).request("http://localhost/api/extract", {
+  return createApp({ extract }).request("http://localhost/api/extract", {
     method: "POST",
     body,
     headers: { Origin: "http://localhost", ...headers },

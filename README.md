@@ -2,7 +2,7 @@
 
 A workspace for finance work. You pick a job, such as budget vs actual, and it opens as a real Excel workbook with a report, an inputs form and checks around it. From the report you can write a Word memo or make PowerPoint slides whose figures stay linked to the workbook. PDFs, scans and photos can be turned into rows, with every cell linked to the place it came from.
 
-This is a prototype: suggestions follow fixed rules, there is no login, and files are saved only in the browser you use.
+This is a prototype: suggestions follow fixed rules, there are no accounts, and files are saved only in the browser you use.
 
 ```bash
 pnpm install
@@ -11,6 +11,90 @@ pnpm dev         # http://127.0.0.1:5180
 ```
 
 `ANTHROPIC_API_KEY` can also go in `.env`. For a production build, run `pnpm build`, then `pnpm start`. `pnpm test` runs the tests.
+
+## Host it yourself
+
+You need Docker with Compose. The first line makes the access key, once; the second starts the server:
+
+```bash
+echo "AGENTIC_DOCS_API_KEY=$(openssl rand -hex 32)" >> .env
+docker compose up -d
+```
+
+The app and the API are now on http://127.0.0.1:5180. The browser asks for a password, which is the access key; the user name can be anything. Reading tables from documents also needs `ANTHROPIC_API_KEY` in `.env`. The rest doesn't.
+
+Without Docker, use Node 24 or later and pnpm: `pnpm install && pnpm build && pnpm start`. It reads the same `.env`.
+
+**Other computers.** The server speaks plain HTTP, so put a reverse proxy with HTTPS, such as Caddy or nginx, in front of it on the same machine. Without one, the key and the files can be read on the way. To listen elsewhere, set `LISTEN=0.0.0.0:5180` for Docker, or `HOST` and `PORT` for `pnpm start`.
+
+**Access.** There is one key for everyone. Without a key the API is off, and the server refuses to listen on anything but this computer. `GET /health` is the only address that needs no key.
+
+## API
+
+Three calls make a memo or slides from a workbook and keep them up to date. They need no AI key, and the server neither stores nor logs what is in the files.
+
+The workbook has to be made for a job, with its report finished: start one in the app, run "Compare actuals with budget" and download it.
+
+```bash
+export KEY=...   # AGENTIC_DOCS_API_KEY from .env
+export API=http://127.0.0.1:5180/v1
+
+# Create a memo. Use format=pptx for slides.
+curl -sS --fail-with-body "$API/create" -H "Authorization: Bearer $KEY" \
+  -F "workbook=@Budget vs actual.xlsx" -F format=docx -o created.json &&
+  jq -r .file.data created.json | base64 -d > memo.docx
+jq '{code, message, warnings}' created.json
+
+# Compare it with a newer version of the workbook.
+curl -sS "$API/compare" -H "Authorization: Bearer $KEY" \
+  -F "workbook=@Budget vs actual.xlsx" -F file=@memo.docx | jq
+
+# Update it.
+curl -sS --fail-with-body "$API/update" -H "Authorization: Bearer $KEY" \
+  -F "workbook=@Budget vs actual.xlsx" -F file=@memo.docx -o updated.json &&
+  jq -r .file.data updated.json | base64 -d > memo-updated.docx
+jq '{code, message, updated, kept, warnings}' updated.json
+```
+
+| Call | Fields | Answer |
+| --- | --- | --- |
+| `POST /v1/create` | `workbook`, `format` (`docx` or `pptx`) | `file`, `linked`, `warnings` |
+| `POST /v1/compare` | `workbook`, `file` | `linked`, `differences`, `warnings` |
+| `POST /v1/update` | `workbook`, `file` | `file`, `linked`, `updated`, `kept`, `warnings` |
+
+`file` has a `name`, a `type` and the content as base64 in `data`. The answer is JSON so that the figures that were left alone, and any warning, always arrive with the file. `linked` is the number of linked figures in it. Each difference has a `key`, a `label`, the `old` and `new` value (text, or rows for a table or chart) and a `status`:
+
+| Status | Meaning | On update |
+| --- | --- | --- |
+| `outdated` | The file shows another value than the workbook. | Written |
+| `edited` | Someone typed over a figure in Word, used tracked changes on it, or changed the columns of a table. `old` is null when the file no longer shows one clear value. | Left alone |
+| `missing` | The workbook no longer has this figure. `new` is null. | Left alone |
+
+Typing inside a table cell, inside the link of a figure in Word, or in a linked text box on a slide can't be told apart from an old value. It counts as `outdated` and is replaced; `updated` then holds what was there in `old`.
+
+**Read the warnings.** They say when a number may be wrong:
+
+| Code | Meaning |
+| --- | --- |
+| `differs_from_saved` | A formula gives another result here than the one saved in the file, usually by Excel. |
+| `not_compared` | The file has formulas without a saved result, so nothing could be compared. |
+| `can_differ_from_excel` | A formula uses a function that is known to give another result than Excel without an error. |
+| `check_failed` | A check of the job failed, for example an account without a budget. |
+
+A workbook downloaded from this app holds this engine's own results, so `differs_from_saved` can't find a difference from Excel in it.
+
+An error has a `code` and a `message`, and never a file:
+
+| Status | Codes |
+| --- | --- |
+| 400, 401, 404 | `invalid_request`, `unauthorized`, `not_found` |
+| 413, 415 | `too_large`, `wrong_file_type` |
+| 422 | `unknown_job`, `no_report`, `unreliable_report` (an amount in the report is an error, text or empty, or two totals share a name), `no_linked_figures`, `unreadable_file`, `too_complex` |
+| 500, 503 | `internal`, `busy` (try again), `access_not_configured` |
+
+Limits: 20 MB for each file, 100 MB and 5,000 parts once unpacked, 30 seconds for each request, two at a time and eight waiting. `/v1` stays compatible: new fields can appear, and anything that would break a program gets a new version.
+
+The calls are one function without HTTP, `runOffice` in `server/office.ts`. `server/runner.ts` runs it in a thread of its own for each request, so that a hostile file can't stop the server.
 
 ## Structure
 
@@ -37,7 +121,7 @@ The links are ordinary parts of the file, so they are still there after editing 
 | Table | The table's title | The name of the table |
 | Chart | Not supported | The name of the chart, with its data in the workbook inside |
 
-When a file differs from its workbook, the app lists each difference and changes nothing until you choose to update. A figure in Word that someone typed over is reported and never overwritten. The Word editor drops the links of a paragraph when its formatting changes, so `src/office/keep-links.ts` puts them back whenever the file leaves the editor.
+When a file differs from its workbook, the app lists each difference and changes nothing until you choose to update. A figure in Word that someone typed over is reported and never overwritten, and so is a table whose columns were changed. The Word editor drops the links of a paragraph when its formatting changes, so `src/office/keep-links.ts` puts them back whenever the file leaves the editor.
 
 New files start from `public/blank.docx` and `public/blank.pptx`. Edit those in Word or PowerPoint to change the styles, fonts and colours. Slides can be typed on, moved around, added and deleted here; there are no tools for pictures, colours or animations yet. The Word editor is the one from `react-docx`.
 
@@ -72,7 +156,7 @@ Its results are tested against answers read from Google Sheets, but it can still
 - A Word or PowerPoint file opened from disk doesn't know its workbook, so you choose which one to compare it with.
 - The downloaded workbook has the values, without the documents, source links or yellow marks. Macros in an opened file are not kept.
 - Moving or sorting cells breaks their source links, because links belong to a cell address.
-- The server listens on 127.0.0.1 and has no login. Add one before putting it on a network, because every extraction spends API credit.
+- There is one access key and no accounts: everyone who has it can use everything, and every extraction spends API credit.
 
 ## Built with
 

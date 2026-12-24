@@ -1,0 +1,7 @@
+.git
+.env
+.pnpm-store
+dist
+engine/*
+!engine/LICENSE
+node_modules

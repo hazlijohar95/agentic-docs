@@ -172,6 +172,8 @@ function writeBody(holder: Element, text: string): void {
 
 function writeTable(object: Element, table: Element, rows: Rows): void {
   const existing = childrenOf(table, A, "tr");
+  // Someone added or removed columns, so it is unclear which amount belongs where.
+  if (existing.some((row) => childrenOf(row, A, "tc").length !== rows[0]?.length)) return;
   const pattern = existing[1] ?? existing[0];
   if (!pattern) return;
   while (existing.length < rows.length) {

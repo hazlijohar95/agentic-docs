@@ -3,15 +3,16 @@ import { getRequestListener } from "@hono/node-server";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { createApp } from "./server/app.ts";
+import { readKey } from "./server/key.ts";
 
 /** Serves the API from the Vite process, so development needs one command and one port. */
 function api(): Plugin {
   return {
     name: "api",
     configureServer(server) {
-      const handle = getRequestListener(createApp().fetch);
+      const handle = getRequestListener(createApp({ key: readKey() }).fetch);
       server.middlewares.use((request, response, next) => {
-        if (request.url?.startsWith("/api/")) void handle(request, response);
+        if (/^\/(api|v1)\//.test(request.url ?? "")) void handle(request, response);
         else next();
       });
     },

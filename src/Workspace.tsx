@@ -232,7 +232,9 @@ export function Workspace({
 
   const publish = (kind: OutputKind) =>
     attempt(async () => {
-      if (!job || !state?.report) return;
+      if (!workbook || !job || !state?.report) return;
+      const problem = job.problem(workbook);
+      if (problem) throw new Error(problem.message);
       // The new file finds its figures again through the saved workbook.
       const id = await keep();
       if (!id) throw new Error("The workbook could not be saved, so nothing can be linked to it.");

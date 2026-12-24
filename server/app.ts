@@ -1,14 +1,32 @@
 import { Hono } from "hono";
+import { basicAuth } from "hono/basic-auth";
 import { bodyLimit } from "hono/body-limit";
 import { csrf } from "hono/csrf";
 import { stream } from "hono/streaming";
+import { timingSafeEqual } from "hono/utils/buffer";
 import { type ExtractEvent, isMediaType, MAX_FILE_BYTES } from "../shared/extraction.ts";
 import { describeError, type Extract, extractWithClaude } from "./extract.ts";
+import { createRunner, type Run } from "./runner.ts";
+import { createV1 } from "./v1.ts";
 
 const FORM_OVERHEAD_BYTES = 64 * 1024;
 
-export function createApp(extract: Extract = extractWithClaude) {
+interface Options {
+  /** The access key. Without one the API is off, and the app is open to whoever can reach the server. */
+  key?: string | null;
+  extract?: Extract;
+  run?: Run;
+}
+
+export function createApp({ key = null, extract = extractWithClaude, run = createRunner() }: Options = {}) {
   const app = new Hono();
+
+  app.get("/health", (c) => c.json({ ok: true }));
+  // Before the password below, because programs send the key in their own way.
+  app.route("/v1", createV1(key, run));
+
+  // A browser asks for a password by itself and sends it along from then on. Any user name will do.
+  if (key !== null) app.use("*", basicAuth({ realm: "Agentic Docs", verifyUser: (_name, password) => timingSafeEqual(password, key) }));
 
   // Each request spends API credit, so other websites must not be able to post here.
   app.use("/api/*", csrf());
