@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agentic Docs: memos and slides that stay linked to Excel</title>
+    <meta name="description" content="Agentic Docs keeps the figures in Word memos and PowerPoint slides linked to the Excel workbook they came from. Change the number once, then update the files." />
+    <meta name="theme-color" content="#fbfbfb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0c0c0c" media="(prefers-color-scheme: dark)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Change the number once" />
+    <meta property="og:description" content="Memos and slides whose figures stay linked to the Excel workbook they came from." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <a class="brand" href="#top"><svg class="mark" viewBox="0 0 16 20" width="16" height="20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M0 0h11l5 5v15H0V8h13V6l-3-3H0zM3 11v6h10v-6z" /></svg><span>Agentic Docs</span></a>
+      <a href="https://github.com/hazlijohar95/agentic-docs">GitHub</a>
+      <a href="https://github.com/hazlijohar95/agentic-docs#readme">Documentation</a>
+      <a href="https://github.com/hazlijohar95/agentic-docs/blob/main/LICENSE">Licence</a>
+    </header>
+    <nav class="tabs" aria-label="Main">
+      <a class="tab-start" href="#top" aria-label="Start"><svg class="mark" viewBox="0 0 16 20" width="16" height="20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M0 0h11l5 5v15H0V8h13V6l-3-3H0zM3 11v6h10v-6z" /></svg></a>
+      <ul>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#checks">Checks</a></li>
+        <li><a href="#documents">Documents</a></li>
+        <li><a href="#agents">Agents</a></li>
+        <li><a href="#files">Your files</a></li>
+        <li><a href="#questions">Questions</a></li>
+      </ul>
+      <a class="tab-join" href="#waitlist">Join<span> the waitlist</span></a>
+    </nav>
+
+    <main id="main">
+      <section class="hero" id="top">
+        <div class="hero-head">
+          <div>
+            <h1>Change the number once</h1>
+            <p class="lead">Your Word memo and PowerPoint slides take their figures from Excel. When a number changes, update the files instead of retyping them.</p>
+          </div>
+          <form class="join" action="/api/waitlist" method="post">
+            <label for="email-top">Email address</label>
+            <div class="join-row">
+              <span class="cell"><input id="email-top" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@company.com" /></span>
+              <button class="button" type="submit">Join the waitlist</button>
+            </div>
+            <input class="website" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" />
+            <p class="join-message" role="status"></p>
+          </form>
+        </div>
+        <div class="stage bleed" role="group" aria-label="Try it: a workbook with a memo and slides made from it">
+            <div class="window">
+              <div class="book" data-sheet="actuals">
+                <div class="window-bar"><span class="file-name">Budget vs actual.xlsx</span></div>
+                <div class="fx" aria-hidden="true"><span class="fx-address">F3</span><span class="fx-sign">fx</span><span class="fx-content">58300</span></div>
+                <div class="sheets">
+                  <!--slot:actuals-->
+                  <!--slot:variance-->
+                </div>
+                <div class="foot">
+                  <button type="button" class="control control-plain" data-sheet="actuals" aria-pressed="true">Actuals</button>
+                  <button type="button" class="control control-plain" data-sheet="variance" aria-pressed="false">Variance</button>
+                  <p class="stage-status" role="status">Sample figures.</p>
+                  <button type="button" class="control control-plain stage-reset" hidden>Reset</button>
+                </div>
+              </div>
+
+              <div class="files" data-file="memo">
+                <div class="window-bar">
+                  <button type="button" class="control control-plain" data-file="memo" aria-pressed="true">Memo.docx<span class="badge" hidden></span></button>
+                  <button type="button" class="control control-plain" data-file="slides" aria-pressed="false">Slides.pptx<span class="badge" hidden></span></button>
+                </div>
+                <div class="memo-page" tabindex="0" role="group" aria-label="The memo"><div class="memo"><!--slot:memo--></div></div>
+                <div class="deck">
+                  <div class="slide-holder"><!--slot:slide--></div>
+                  <div class="thumbs"><!--slot:thumbs--></div>
+                </div>
+                <div class="foot">
+                  <p class="files-status" role="status">Matches the workbook</p>
+                  <button type="button" class="control files-update" hidden>Update</button>
+                </div>
+              </div>
+            </div>
+            <svg class="wires" aria-hidden="true"></svg>
+            <svg width="0" height="0" class="defs" aria-hidden="true"><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 10 5 0 9z" class="arrowhead" /></marker></svg>
+            <div class="pointer" data-shape="cross" aria-hidden="true">
+              <svg class="cross" viewBox="0 0 24 24" width="24" height="24"><path d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z" fill="#fff" stroke="#161616" stroke-width="1.6" /></svg>
+              <svg class="arrow" viewBox="0 0 24 24" width="24" height="24"><path d="M5 2v17l4.6-4.2 3 6.7 3-1.4-3-6.5H19z" fill="#161616" stroke="#fff" stroke-width="1.6" /></svg>
+            </div>
+          </div>
+      </section>
+
+      <section class="block" id="how">
+        <h2>How it works</h2>
+        <p class="lead">From an accounting export to a board memo in four steps. <strong>Every number comes from the workbook.</strong></p>
+        <ol class="tiles bleed">
+          <li class="tile">
+            <div class="tile-text">
+              <span class="index" aria-hidden="true">01</span>
+              <h3>Bring in the export</h3>
+              <p>Your agent picks the rows and columns. Amounts are copied, and totals are skipped.</p>
+            </div>
+            <div class="panel panel-import">
+              <div class="export">
+                <p class="export-name">trial balance Q1.csv</p>
+                <table>
+                  <tbody>
+                    <tr class="faint"><th>1</th><td>Code</td><td>Account</td><td>Jan 2026</td><td>Feb 2026</td><td>Mar 2026</td></tr>
+                    <tr class="faint"><th>2</th><td></td><td>Revenue</td><td></td><td></td><td></td></tr>
+                    </tbody><tbody class="block"><tr><th>3</th><td>4000</td><td>Subscriptions</td><td>412,000</td><td>418,500</td><td>431,200</td></tr>
+                    <tr><th>4</th><td>4100</td><td>Services</td><td>96,000</td><td>71,400</td><td>58,300</td></tr>
+                    </tbody><tbody><tr class="skipped"><th>5</th><td></td><td>Total revenue</td><td>508,000</td><td>489,900</td><td>489,500</td></tr>
+                    <tr class="faint"><th>6</th><td></td><td>Operating costs</td><td></td><td></td><td></td></tr>
+                    </tbody><tbody class="block"><tr><th>7</th><td>5000</td><td>Hosting</td><td>61,200</td><td>63,900</td><td>74,800</td></tr>
+                    <tr><th>8</th><td>5100</td><td>Customer support</td><td>48,000</td><td>48,600</td><td>49,100</td></tr>
+                    <tr><th>9</th><td>6000</td><td>Salaries</td><td>236,000</td><td>236,000</td><td>241,500</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="answer"><strong>Row 5 skipped.</strong> “Total revenue” is a total, not an account.</p>
+            </div>
+          </li>
+          <li class="tile">
+            <div class="tile-text">
+              <span class="index" aria-hidden="true">02</span>
+              <h3>Compare with budget or last year</h3>
+              <p>Ordinary Excel formulas work out each variance. You set what gets marked.</p>
+            </div>
+            <div class="panel panel-compare">
+              <div class="limit">
+                <label for="limit">Mark a variance of at least</label>
+                <output for="limit">10,000</output>
+                <input id="limit" type="range" min="0" max="50000" step="1000" value="10000" />
+                <p>and at least 5% of budget. <strong><span class="marked"><!--slot:marked--></span> of 10 accounts marked.</strong></p>
+              </div>
+              <div class="chart"><!--slot:bars--></div>
+              <p class="legend"><span class="is-worse">Worse than budget</span><span class="is-better">Better than budget</span></p>
+            </div>
+          </li>
+          <li class="tile">
+            <div class="tile-text">
+              <span class="index" aria-hidden="true">03</span>
+              <h3>Write the memo and slides</h3>
+              <p>Each figure keeps the name of the total it came from.</p>
+            </div>
+            <div class="panel panel-write">
+              <p class="sentence">Operating profit: <span class="tagged" data-tag="fig_operating_profit_actual"><!--slot:profit--></span>. That is <span class="tagged tagged-below" data-tag="fig_operating_profit_distance"><!--slot:distance--></span>.</p>
+              <dl>
+                <div><dt>In Word</dt><dd>A bookmark named after the figure</dd></div>
+                <div><dt>In PowerPoint</dt><dd>The name of the text box, table or chart</dd></div>
+              </dl>
+            </div>
+          </li>
+          <li class="tile">
+            <div class="tile-text">
+              <span class="index" aria-hidden="true">04</span>
+              <h3>Keep both up to date</h3>
+              <p>You see every difference first. A figure someone typed over is never overwritten.</p>
+            </div>
+            <div class="panel panel-update">
+              <ul>
+                <li class="diff diff-old">
+                  <strong>Operating profit</strong>
+                  <span class="diff-value"><del><!--slot:profit--></del> <ins>145,100</ins></span>
+                  <span class="verdict">The memo is behind, so an update writes the new figure.</span>
+                </li>
+                <li class="diff">
+                  <strong>Total costs</strong>
+                  <span class="diff-value">about 1.4 million</span>
+                  <span class="verdict">Someone typed over it in Word. An update leaves it as it is.</span>
+                </li>
+                <li class="diff">
+                  <strong>Other income</strong>
+                  <span class="diff-value">12,400</span>
+                  <span class="verdict">No longer in the workbook, so it stays as it is.</span>
+                </li>
+              </ul>
+              <button type="button" class="control control-neutral">Update 1 figure</button>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="block" id="checks">
+        <h2>Checks</h2>
+        <div class="body">
+          <p class="lead"><strong>Seven checks run on every comparison.</strong> If an amount in the report is missing or an error, no memo or slides are made.</p>
+          <ul class="tests">
+            <li class="is-open"><span class="tick" role="img" aria-label="To look at">!</span><strong>Every actual account has a budget</strong><span>Recruitment (6500) has no budget line.</span></li>
+            <li><span class="tick" role="img" aria-label="Passed">✓</span><strong>No account appears twice</strong><span>All codes are unique.</span></li>
+            <li><span class="tick" role="img" aria-label="Passed">✓</span><strong>Every account has a type</strong><span>The totals include every account.</span></li>
+            <li><span class="tick" role="img" aria-label="Passed">✓</span><strong>Both sheets have the same periods</strong><span>The headings match.</span></li>
+            <li><span class="tick" role="img" aria-label="Passed">✓</span><strong>The report can be read</strong><span>Every amount in it is a number.</span></li>
+            <li><span class="tick" role="img" aria-label="Passed">✓</span><strong>The profit variance agrees with the source sheets</strong><span>Recalculated separately from Actuals and Budget.</span></li>
+            <li class="is-open"><span class="tick" role="img" aria-label="To look at">!</span><strong>Every marked variance is explained</strong><span>Recruitment still needs a comment.</span></li>
+          </ul>
+          <p class="fine">The results for the sample above.</p>
+        </div>
+      </section>
+
+      <section class="block" id="documents">
+        <h2>Documents</h2>
+        <p class="lead">Turn a PDF, scan or photo into rows. Claude reads the tables, then code compares each value with the page. <strong>Anything it can’t confirm turns yellow.</strong></p>
+        <div class="source-demo bleed">
+          <div class="invoice">
+            <div class="invoice-head"><strong>Northline Hosting</strong><span>Statement, March 2026</span></div>
+            <table>
+              <tbody>
+                <tr><td data-link="a1">2 March 2026</td><td data-link="b1">Compute, EU region</td><td data-link="c1">18,420.00</td></tr>
+                <tr><td data-link="a2">9 March 2026</td><td data-link="b2">Storage</td><td data-link="c2">6,315.50</td></tr>
+                <tr><td data-link="a3">16 March 2026</td><td data-link="b3">Compute, new region</td><td data-link="c3">24,880.00</td></tr>
+                <tr><td data-link="a4">23 March 2026</td><td data-link="b4">Data transfer</td><td data-link="c4">7,904.25</td></tr>
+                <tr><td data-link="a5">30 March 2026</td><td data-link="b5">Support plan</td><td data-link="c5">2,400.00</td></tr>
+              </tbody>
+            </table>
+            <p class="invoice-total">Total <b>59,919.75</b></p>
+          </div>
+          <div class="extract">
+            <p class="extract-count">5 rows <span>14 values match the document</span> <span class="to-check">1 to check</span></p>
+            <table>
+              <thead><tr><th>Date</th><th>Description</th><th>Amount</th></tr></thead>
+              <tbody>
+                <tr><td data-link="a1">2026-03-02</td><td data-link="b1">Compute, EU region</td><td data-link="c1">18420.00</td></tr>
+                <tr><td data-link="a2">2026-03-09</td><td data-link="b2">Storage</td><td data-link="c2">6315.50</td></tr>
+                <tr><td data-link="a3">2026-03-16</td><td data-link="b3">Compute, new region</td><td data-link="c3">24880.00</td></tr>
+                <tr><td data-link="a4">2026-03-23</td><td data-link="b4">Data transfer</td><td data-link="c4" class="to-check">7904.25</td></tr>
+                <tr><td data-link="a5">2026-03-30</td><td data-link="b5">Support plan</td><td data-link="c5">2400.00</td></tr>
+              </tbody>
+            </table>
+            <p class="extract-note" role="status">7904.25: Claude was unsure about this value.</p>
+          </div>
+          <svg class="wires" aria-hidden="true"></svg>
+        </div>
+      </section>
+
+      <section class="block" id="agents">
+        <h2>Agents</h2>
+        <p class="lead">Your agent can go from an export to a finished memo <strong>on your own computer</strong>, through the MCP server. When it imports, it passes file names and a layout, not the amounts.</p>
+        <div class="split bleed">
+          <div class="setup">
+            <h3>Claude Code</h3><button type="button" class="copy control control-plain">Copy</button>
+            <pre tabindex="0"><code>git clone https://github.com/hazlijohar95/agentic-docs
+cd agentic-docs &amp;&amp; pnpm install
+claude mcp add agentic-docs -- \
+  node "$PWD/server/mcp.ts" ~/Documents/Finance</code></pre>
+            <h3>Other apps</h3><button type="button" class="copy control control-plain">Copy</button>
+            <pre tabindex="0"><code>{
+  "mcpServers": {
+    "agentic-docs": {
+      "command": "node",
+      "args": ["/path/to/agentic-docs/server/mcp.ts",
+               "/path/to/Finance"]
+    }
+  }
+}</code></pre>
+            <h3>API</h3><button type="button" class="copy control control-plain">Copy</button>
+            <pre tabindex="0"><code>curl "$API/create" -H "Authorization: Bearer $KEY" \
+  -F "workbook=@Budget vs actual.xlsx" \
+  -F format=docx -o created.json</code></pre>
+          </div>
+          <div class="talk">
+            <p class="said">Compare actuals.csv with budget.xlsx and write a memo about it.</p>
+            <ol>
+              <li><b>read_spreadsheet</b><span>actuals.csv, budget.xlsx</span></li>
+              <li><b>start_comparison</b><span>Budget vs actual.xlsx</span></li>
+              <li><b>import_accounts</b><span>10 accounts into Actuals</span></li>
+              <li><b>import_accounts</b><span>9 accounts into Budget</span></li>
+              <li><b>compare_accounts</b><span>5 variances marked</span></li>
+              <li><b>create_document</b><span>Board memo.docx</span></li>
+            </ol>
+            <div class="reply">
+              <p>The memo is ready. Operating profit is <!--slot:distance-->.</p>
+              <p>Recruitment has no budget line, so all 23,800 of it counts as over. I skipped the “Total revenue” row, because it is a total.</p>
+              <p>Services came in 44,300 under budget. The workbook doesn’t say why. What should the comment say?</p>
+            </div>
+            <p class="fine">An example conversation, with the figures of the sample.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="files">
+        <h2>Your files</h2>
+        <div class="body">
+          <p class="lead">Where they go depends on what you do.</p>
+          <dl class="features">
+          <div><dt>Comparisons, memos and slides</dt><dd>No AI is involved. The app keeps files in your browser, and the API neither stores nor logs what is in them.</dd></div>
+          <div><dt>Tables from documents</dt><dd>The PDF or photo is sent to Claude, which reads the tables.</dd></div>
+          <div><dt>Work through an agent</dt><dd>What it reads goes to its AI provider: cells, the report and the figures that differ.</dd></div>
+          <div><dt>The code</dt><dd>Public under the MIT licence. <a href="https://github.com/hazlijohar95/agentic-docs#host-it-yourself">Host it yourself</a> with Docker.</dd></div>
+        </dl>
+        </div>
+      </section>
+
+      <section class="block" id="questions">
+        <h2>Questions</h2>
+        <div class="body">
+          <details>
+            <summary>Do I have to leave Excel?</summary>
+            <p>No. The workbook is an ordinary .xlsx file. Download it, work in Excel and open it here again. The memo and slides are ordinary files too.</p>
+          </details>
+          <details>
+            <summary>What if there is no budget?</summary>
+            <p>Compare with last year instead. It works the same way.</p>
+          </details>
+          <details>
+            <summary>Will the results be the same as in Excel?</summary>
+            <p>Usually. Agentic Docs has its own spreadsheet engine, which can differ. When you open a workbook, its results are compared with the ones Excel saved, and you are warned about any that differ.</p>
+          </details>
+          <details>
+            <summary>Does it explain why a variance happened?</summary>
+            <p>No. It says what the figures show, such as which month has the widest gap. The reason isn’t in the workbook, so that comes from you.</p>
+          </details>
+          <details>
+            <summary>What can’t it do yet?</summary>
+            <p>It is a prototype. There are no user accounts, and files stay in one browser. Macros and data connections in a workbook are lost, so the app warns you first and works on a copy.</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="last" id="waitlist">
+        <div>
+          <h2>Stop retyping the numbers</h2>
+          <p class="lead">Leave your address and we’ll email you when it opens.</p>
+          <form class="join" action="/api/waitlist" method="post">
+            <label for="email-end">Email address</label>
+            <div class="join-row">
+              <span class="cell"><input id="email-end" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@company.com" /></span>
+              <button class="button" type="submit">Join the waitlist</button>
+            </div>
+            <input class="website" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" />
+            <p class="join-message" role="status">We store your address and the date you joined.</p>
+            <p class="after" id="joined">You’re on the list. We’ll email you when it opens.</p>
+            <p class="after" id="not-joined">That didn’t work. Check the address and try again.</p>
+          </form>
+        </div>
+      </section>
+
+      <footer>
+        <p class="fine">Excel, Word and PowerPoint are trademarks of Microsoft. Agentic Docs is not affiliated with Microsoft.</p>
+        <div class="name bleed" aria-hidden="true"><svg width="0" height="0"><defs><pattern id="hatch" width="0.25" height="0.25" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0v0.25" /></pattern></defs></svg><!--slot:name--></div>
+      </footer>
+    </main>
+  </body>
+</html>
