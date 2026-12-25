@@ -46,6 +46,8 @@ function waitlist(): void {
         const text = typeof answer === "object" && answer && "message" in answer ? String(answer.message) : "That didn’t work. Try again in a moment.";
         if (!response.ok) return refuse(text, response.status === 400 || response.status === 413);
         message.textContent = `${text} We’ll email you when the hosted version opens.`;
+        // The form keeps its height, so that what is below it doesn't jump up when the field goes.
+        form.style.minHeight = `${form.offsetHeight}px`;
         form.classList.add("is-joined");
       } catch {
         refuse("We couldn’t reach the server. Check your connection and try again.");
