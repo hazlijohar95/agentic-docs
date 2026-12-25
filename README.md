@@ -209,7 +209,7 @@ pnpm run deploy   # builds it, and creates the database the first time
 
 The demo at the top writes its memo and slides with the code of the app (`src/jobs/comparison-publication.ts`). Its totals are worked out in `site/src/demo/model.ts`, and `tests/site.test.ts` checks them against the spreadsheet engine. The app and the page share their fonts and colours in `src/theme.css`. Set `SITE_URL` in `site/vite.config.ts` to the public address, so that link previews have a picture.
 
-To read the waitlist, find the id with `pnpm exec cf d1 list` and run `pnpm exec cf d1 query <id> --sql "SELECT * FROM waitlist ORDER BY joined_at"`.
+To read the waitlist, find the id with `pnpm exec cf d1 list` and run `pnpm exec cf d1 query <id> --sql "SELECT * FROM waitlist ORDER BY joined_at"`. The page tells people to open an issue on GitHub to be removed. Do that with `--sql "DELETE FROM waitlist WHERE email = '...'"`, with the address in lower case.
 
 ## Limits
 

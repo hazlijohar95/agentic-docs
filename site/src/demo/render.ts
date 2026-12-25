@@ -81,7 +81,7 @@ export function actuals(accounts: readonly Account[]): string {
   const head = ["Code", "Account", "Type", ...PERIODS].map((name, index) => `<td class="head${index > 2 ? " number" : ""}">${name}</td>`).join("");
   const body = accounts.map(({ code, label, type, amounts }, index) => {
     const cells = amounts.map((amount, period) => {
-      const [address, first] = [`${columnName(period + 3)}${index + 2}`, index === 0 && period === 0];
+      const [address, first] = [`${columnName(period + 3)}${index + 2}`, index === 1 && period === 2];
       return `<td class="number"><input data-account="${index}" data-period="${period}" data-address="${address}" value="${amount ? money(amount) : "-"}" inputmode="decimal" autocomplete="off" spellcheck="false"${first ? "" : ' tabindex="-1"'} aria-label="${escape(label)}, ${PERIODS[period]}, cell ${address}"></td>`;
     });
     return row(index + 2, `<td>${code}</td><td>${escape(label)}</td><td>${type}</td>${cells.join("")}`);
@@ -95,7 +95,7 @@ export function variance(accounts: readonly Account[], limits: Limits = LIMITS):
   const last = accounts.length + 1;
   const total = accounts.length + 3;
   const sum = (sheet: string, at: number) => `=SUMPRODUCT(('${sheet}'!$A$2:$A$${last}=$A${at})*'${sheet}'!$D$2:$F$${last})`;
-  const cell = (value: number, formula: string, address: string, extra = "") => `<td class="number${extra}" data-formula="${escape(formula)}" data-address="${address}">${accounting(value)}</td>`;
+  const cell = (value: number, formula: string, address: string, extra = "") => `<td class="number${extra}" data-formula="${escape(formula)}" data-address="${address}" tabindex="${address === `F${total + 2}` ? 0 : -1}">${accounting(value)}</td>`;
   const lines = report.lines.map(({ label, actual, base, variance, flagged }, index) => {
     const at = index + 2;
     const { code, type } = accounts[index]!;
@@ -111,5 +111,5 @@ export function variance(accounts: readonly Account[], limits: Limits = LIMITS):
   });
   const names = ["A", "B", "D", "E", "F", "H"].map((name) => `<th scope="col">${name}</th>`).join("");
   const head = ["Code", "Account", "Actual", "Budget", "Variance", "Status"].map((name, index) => `<td class="head${index > 1 && index < 5 ? " number" : ""}">${name}</td>`).join("");
-  return `<table class="sheet sheet-variance"><thead><tr><th></th>${names}</tr></thead><tbody>${row(1, head)}${lines.join("")}${row(last + 1, "<td></td>".repeat(6))}${totals.join("")}</tbody>${blank(total + totals.length, 6)}</table>`;
+  return `<table class="sheet sheet-variance" role="grid" aria-label="Variance"><thead><tr><th></th>${names}</tr></thead><tbody>${row(1, head)}${lines.join("")}${row(last + 1, "<td></td>".repeat(6))}${totals.join("")}</tbody>${blank(total + totals.length, 6)}</table>`;
 }
