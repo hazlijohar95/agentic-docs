@@ -49,14 +49,17 @@ p, dd, li { text-wrap: pretty; }
 .button:disabled { opacity: 0.6; cursor: progress; }
 
 /* The product's own controls are smaller, with rounded corners, as in the app. */
-.control { flex: none; display: inline-flex; align-items: center; height: var(--control); padding: 0 11px; border: 0; border-radius: var(--radius); background: var(--brand); color: #fff; font: 500 13px/1 var(--sans); letter-spacing: -0.04px; white-space: nowrap; transition: background 0.12s; }
+.control { flex: none; display: inline-flex; align-items: center; height: var(--control); padding: 0 11px; border: 0; border-radius: var(--radius); background: var(--brand); color: #fff; font: 500 13px/1 var(--sans); letter-spacing: -0.04px; white-space: nowrap; transition: background 0.12s, transform 0.16s var(--ease); }
 .control:hover { background: var(--brand-hover); }
+:is(.control, .thumb):active { transform: scale(0.97); }
 .control-neutral { background: var(--raised); color: var(--strong); box-shadow: var(--control-shadow); }
 .control-neutral:hover { background: var(--fill); }
 .control-plain { background: none; color: var(--weak); font-weight: 450; }
 .control-plain:hover { background: var(--fill); color: var(--strong); }
 .control[aria-pressed="true"] { background: var(--fill); color: var(--strong); font-weight: 500; }
-.badge { min-width: 16px; margin-left: 7px; padding: 0 4px; border-radius: 4px; background: var(--accent); color: var(--bg); font: 500 12px/16px var(--sans); text-align: center; }
+.badge { min-width: 16px; margin-left: 7px; padding: 0 4px; border-radius: 4px; background: var(--accent); color: var(--bg); font: 500 12px/16px var(--sans); text-align: center; transition: opacity 0.2s var(--ease), scale 0.2s var(--ease); }
+.files-update { transition: background 0.12s, transform 0.16s var(--ease), opacity 0.2s var(--ease), scale 0.2s var(--ease); }
+@starting-style { .badge, .files-update { opacity: 0; scale: 0.95; } }
 
 /* The page is a workbook: its sections run from edge to edge, and its menu is the row of sheet tabs at the bottom. */
 body { padding-bottom: var(--tabs); }
@@ -109,7 +112,8 @@ h1 { font-size: clamp(34px, 4vw, 64px); line-height: 1.06; letter-spacing: -0.04
 .join.is-joined { max-width: none; }
 .is-joined .join-row { display: none; }
 .is-joined .join-foot { margin: 0; }
-.is-joined .join-message { font: 15px/22px var(--mono); color: var(--strong); }
+.is-joined .join-message { font: 15px/22px var(--mono); color: var(--strong); animation: arrive 0.3s var(--ease); }
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
 .is-joined .join-message::before { content: "✓ "; color: var(--accent); }
 .after { display: none; color: var(--strong); }
 .after:target { display: block; }
@@ -178,7 +182,7 @@ h1 { font-size: clamp(34px, 4vw, 64px); line-height: 1.06; letter-spacing: -0.04
 .deck { flex: 1; container-type: size; display: grid; gap: 12px; place-content: center; padding: 0 0 0 24px; background: var(--fill); }
 .slide-holder, .thumbs { width: min(100cqw - 72px, (100cqh - 52px) * 1.42); }
 .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.thumb { display: block; padding: 0; border: 0; background: none; outline-offset: 2px; }
+.thumb { display: block; padding: 0; border: 0; background: none; outline-offset: 2px; transition: transform 0.16s var(--ease); }
 .thumb > span { display: block; pointer-events: none; }
 .thumb[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--strong); }
 .thumb > span, .slide-holder { container-type: inline-size; }
@@ -494,4 +498,9 @@ footer .name { margin-top: 28px; }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto; }
   *, ::before, ::after { animation: none !important; transition: none !important; }
+  /* Fades stay, because nothing moves in them. */
+  .badge, .files-update { transition: opacity 0.2s var(--ease) !important; }
+  .is-joined .join-message { animation: fade 0.2s var(--ease) !important; }
+  :is(.button, .control, .thumb):active { transform: none; }
+  @keyframes fade { from { opacity: 0; } }
 }
