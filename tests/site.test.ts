@@ -39,8 +39,5 @@ test("the demo still agrees after an amount and a limit change", () => {
 
 test("the page shows the checks as the app words them", () => {
   const page = readFileSync("site/index.html", "utf8").replaceAll(/\s+/g, " ");
-  for (const { title, detail } of inspect([job.create, compare, comment], job.checks)) {
-    expect(page).toContain(title);
-    expect(page).toContain(detail);
-  }
+  for (const { title, detail, passed } of inspect([job.create, compare, comment], job.checks)) expect(page).toContain(passed ? title : detail);
 });

@@ -12,7 +12,7 @@ const one = <T extends HTMLElement>(selector: string, root: ParentNode = documen
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Each part works on its own, so a fault in a demo never takes the waitlist with it. */
-for (const start of [waitlist, shortcut, () => startStage(one(".stage")), navigation, limits, differences, links, setup, conversation, name]) {
+for (const start of [waitlist, shortcut, () => startStage(one(".stage")), navigation, limits, links, setup, conversation, name]) {
   try {
     start();
   } catch (cause) {
@@ -101,7 +101,7 @@ function navigation(): void {
 }
 
 function limits(): void {
-  const panel = one(".panel-compare");
+  const panel = one(".compare");
   const [slider, output, count] = [one<HTMLInputElement>("input", panel), one("output", panel), one(".marked", panel)];
   const rows = all(".bar", panel);
   const draw = () => {
@@ -116,16 +116,6 @@ function limits(): void {
   draw();
 }
 
-function differences(): void {
-  const panel = one(".panel-update");
-  const button = one<HTMLButtonElement>(".control", panel);
-  button.addEventListener("click", () => {
-    const done = panel.classList.toggle("is-updated");
-    button.textContent = done ? "Show it again" : "Update 1 figure";
-    one(".diff-old .verdict", panel).textContent = done ? "Written. The other two were left alone." : "The memo is behind, so an update writes the new figure.";
-  });
-}
-
 /** Pointing at a value, or moving to it with the keyboard, shows where it is on the page, and the other way round. */
 function links(): void {
   const demo = one(".source-demo");
@@ -136,7 +126,7 @@ function links(): void {
     const [printed, value] = [".invoice", ".extract"].map((side) => one(`${side} [data-link="${open}"]`, demo)) as [HTMLElement, HTMLElement];
     for (const cell of all("[data-link]", demo)) cell.classList.toggle("is-linked", cell === printed || cell === value);
     const quote = printed.textContent;
-    note.textContent = value.classList.contains("to-check") ? `${value.textContent}: the number differs from the document, which says ${quote}.` : `${value.textContent}: matches “${quote}” on page 1.`;
+    note.textContent = value.classList.contains("to-check") ? `The document says ${quote}.` : `Matches “${quote}” in the document.`;
     wires.replaceChildren();
     const [box, page, from, table, to] = [demo, one(".invoice", demo), printed, one(".extract table", demo), value].map((element) => element.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect, DOMRect, DOMRect];
     if (table.left < page.right) return;
@@ -159,17 +149,15 @@ function links(): void {
 }
 
 function setup(): void {
-  for (const item of all(".setup-item")) {
-    const [copy, code] = [one(".copy", item), one("pre", item)];
-    const label = copy.innerHTML;
-    copy.addEventListener("click", async () => {
-      copy.textContent = await navigator.clipboard.writeText(code.textContent).then(
-        () => "Copied",
-        () => "Copy failed",
-      );
-      setTimeout(() => (copy.innerHTML = label), 1600);
-    });
-  }
+  const [copy, code] = [one(".setup .copy"), one(".setup pre")];
+  const label = copy.innerHTML;
+  copy.addEventListener("click", async () => {
+    copy.textContent = await navigator.clipboard.writeText(code.textContent).then(
+      () => "Copied",
+      () => "Copy failed",
+    );
+    setTimeout(() => (copy.innerHTML = label), 1600);
+  });
 }
 
 /** Plays the conversation the first time it is on screen. Without this it is simply finished. */

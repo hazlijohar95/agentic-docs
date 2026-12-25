@@ -21,7 +21,6 @@ export const SLOTS: Record<string, string> = {
     .join(""),
   name: productName,
   bars: bars(rowsOf(publication.figures, "fig_variances")),
-  profit: String(publication.figures.fig_operating_profit_actual!.content),
   distance: String(publication.figures.fig_operating_profit_distance!.content),
   "distance-after": String(publish(corrected).figures.fig_operating_profit_distance!.content),
   marked: String(reportOf(SAMPLE).lines.filter(({ flagged }) => flagged).length),
