@@ -3,6 +3,7 @@ import { money } from "../../../src/lib/format.ts";
 import { readAmount } from "../../../src/lib/compare.ts";
 import { compareFigures, type Figure, type FigureChange, type Rows } from "../../../src/office/figures.ts";
 import { type Account, PERIODS, SAMPLE } from "./model.ts";
+import { roving } from "./roving.ts";
 import { bars, publish, slides, tableRows, variance } from "./render.ts";
 
 type Content = Figure["content"];
@@ -16,12 +17,14 @@ const $ = <T extends Element = HTMLElement>(root: ParentNode, selector: string):
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const ROLL = 700;
+/** The variance of the operating profit, which the title of the memo and the slide give. */
+const RESULT = '[data-address="F15"]';
 const copy = (accounts: readonly Account[]) => accounts.map((account) => ({ ...account, amounts: [...account.amounts] }));
 
 /** The workbook, memo and slides at the top of the page. Changing an amount makes the two files differ until they are updated. */
 export function startStage(stage: HTMLElement): void {
   const [book, files, wires] = [$(stage, ".book"), $(stage, ".files"), $<SVGSVGElement>(stage, ".wires")];
-  const [status, reset, address, content] = [$(book, ".stage-status"), $<HTMLButtonElement>(book, ".stage-reset"), $(book, ".fx-address"), $(book, ".fx-content")];
+  const [status, playButton, reset, address, content] = [$(book, ".stage-status"), $<HTMLButtonElement>(book, ".stage-play"), $<HTMLButtonElement>(book, ".stage-reset"), $(book, ".fx-address"), $(book, ".fx-content")];
   const [memoPage, slideHolder, result, updateButton] = [$(files, ".memo-page"), $(files, ".slide-holder"), $(files, ".files-status"), $<HTMLButtonElement>(files, ".files-update")];
   const tabOf = (name: OutputName) => $(files, `button[data-file="${name}"]`);
 
@@ -31,6 +34,8 @@ export function startStage(stage: HTMLElement): void {
   let accounts = copy(SAMPLE);
   let publication: Publication = publish(accounts);
   let selected: HTMLElement | null = null;
+  /** The amount that was changed last. It is what the outdated figures follow from, also when another cell is selected. */
+  let changedCell: HTMLElement | null = null;
   let open: OutputName = "memo";
 
   /** What each file says for its figures, which stays as it is until someone updates the file. */
@@ -58,7 +63,7 @@ export function startStage(stage: HTMLElement): void {
       for (const figure of roots[name].querySelectorAll<HTMLElement>("[data-key]")) figure.classList.toggle("is-outdated", keys.has(figure.dataset.key!));
       const badge = $(tabOf(name), ".badge");
       badge.hidden = !keys.size;
-      badge.textContent = String(keys.size);
+      badge.innerHTML = `<span class="sr">, </span>${keys.size}<span class="sr"> ${keys.size === 1 ? "figure differs" : "figures differ"}</span>`;
     }
     const count = counts[open];
     result.innerHTML = count ? `<strong>${figuresIn(count)} ${count === 1 ? "differs" : "differ"}</strong><span> from the workbook</span>` : "Matches the workbook";
@@ -80,8 +85,9 @@ export function startStage(stage: HTMLElement): void {
   function changed(what: string): void {
     publication = publish(accounts);
     $(book, ".sheet-variance").outerHTML = variance(accounts);
-    markDifferences();
-    status.textContent = what;
+    const count = markDifferences()[open];
+    // On a narrow page the files are below the workbook, where a change to them is easy to miss.
+    status.textContent = count && !isWide() ? `${what} ${figuresIn(count)} ${count === 1 ? "differs" : "differ"} below.` : what;
     drawWires(true);
   }
 
@@ -162,10 +168,13 @@ export function startStage(stage: HTMLElement): void {
     cell.value = written(accepted ?? amounts[period]!);
     if (accepted === null || accepted === amounts[period]) return;
     amounts[period] = accepted;
+    changedCell = cell.closest("td");
     changed(`${label} is now ${written(accepted)} in ${PERIODS[period]}.`);
   }
 
+  roving(book, "[data-formula]");
   book.addEventListener("focusin", ({ target }) => {
+    if (target instanceof HTMLElement && target.dataset.formula) select(target);
     if (!(target instanceof HTMLInputElement)) return;
     book.querySelectorAll("input").forEach((cell) => (cell.tabIndex = cell === target ? 0 : -1));
     select(target);
@@ -195,8 +204,6 @@ export function startStage(stage: HTMLElement): void {
   });
   book.addEventListener("click", ({ target }) => {
     if (!(target instanceof HTMLElement)) return;
-    const formula = target.closest<HTMLElement>("[data-formula]");
-    if (formula) select(formula);
     const tab = target.closest<HTMLElement>("button[data-sheet]");
     if (tab) openSheet(tab.dataset.sheet!);
   });
@@ -204,15 +211,23 @@ export function startStage(stage: HTMLElement): void {
   function openSheet(name: string): void {
     book.dataset.sheet = name;
     book.querySelectorAll<HTMLElement>("button[data-sheet]").forEach((tab) => tab.setAttribute("aria-pressed", String(tab.dataset.sheet === name)));
-    const cell = name === "actuals" ? input(1, 2) : book.querySelector<HTMLElement>('[data-address="F15"]');
+    const cell = name === "actuals" ? input(1, 2) : book.querySelector<HTMLElement>(RESULT);
     if (cell) select(cell);
   }
 
   // ---- The arrows, drawn as Excel draws "Trace Dependents"
 
+  const outdatedFigures = () => [...roots[open].querySelectorAll<HTMLElement>(".fig.is-outdated")];
+
+  /** The changed amount while there is something to update, and otherwise the selected cell. */
+  function origin(): HTMLElement | null {
+    if (!outdatedFigures().length) return selected;
+    return book.dataset.sheet === "actuals" ? (changedCell ?? selected) : book.querySelector<HTMLElement>(RESULT);
+  }
+
   function targets(): HTMLElement[] {
     const root = roots[open];
-    const outdated = [...root.querySelectorAll<HTMLElement>(".fig.is-outdated")];
+    const outdated = outdatedFigures();
     // With nothing to update, the arrows show where the result ends up.
     return outdated.length ? outdated : [...root.querySelectorAll<HTMLElement>('.memo span[data-key^="fig_operating"], .slide-title .fig')];
   }
@@ -222,9 +237,10 @@ export function startStage(stage: HTMLElement): void {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       wires.replaceChildren();
-      if (!isWide() || !selected?.isConnected) return;
+      const start = origin();
+      if (!isWide() || !start?.isConnected) return;
       const box = stage.getBoundingClientRect();
-      const at = selected.getBoundingClientRect();
+      const at = start.getBoundingClientRect();
       if (!at.width) return;
       const from = { x: at.right - box.left - 5, y: at.top - box.top + at.height / 2 };
       const drawn = new Set<string>();
@@ -257,22 +273,30 @@ export function startStage(stage: HTMLElement): void {
     });
   }
 
-  updateButton.addEventListener("click", () => update(open));
+  /** A button that hides itself would drop the keyboard focus, so it goes to the tab beside it. */
+  function keepFocus(button: HTMLButtonElement, act: () => void, next: string): void {
+    const focused = document.activeElement === button;
+    act();
+    if (focused && button.hidden) $(stage, next).focus({ preventScroll: true });
+  }
+  updateButton.addEventListener("click", () => keepFocus(updateButton, () => update(open), 'button[data-file][aria-pressed="true"]'));
   files.addEventListener("click", ({ target }) => {
     if (!(target instanceof Element)) return;
     const [thumb, tab] = [target.closest<HTMLElement>(".thumb"), target.closest<HTMLElement>("button[data-file]")];
     if (thumb) openSlide(Number(thumb.dataset.slide));
     if (tab) openFile(tab.dataset.file === "slides" ? "slides" : "memo");
   });
-  reset.addEventListener("click", () => {
+  function restore(): void {
     accounts = copy(SAMPLE);
+    changedCell = null;
     publication = publish(accounts);
     for (const cell of book.querySelectorAll("input")) cell.value = written(accounts[placeOf(cell).account]!.amounts[placeOf(cell).period]!);
     changed("");
     update("memo");
     update("slides");
     status.textContent = "Sample figures. Change any amount.";
-  });
+  }
+  reset.addEventListener("click", () => keepFocus(reset, restore, 'button[data-sheet][aria-pressed="true"]'));
   new ResizeObserver(() => drawWires()).observe(stage);
   memoPage.addEventListener("scroll", () => drawWires(), { passive: true });
   void document.fonts.ready.then(() => drawWires());
@@ -282,22 +306,45 @@ export function startStage(stage: HTMLElement): void {
   status.textContent = "Sample figures. Change any amount.";
   stage.classList.add("is-live");
 
-  // ---- One run without anyone touching it
+  // ---- One run without anyone touching it, and again when someone asks for it
 
-  const player = new AbortController();
-  const stop = () => player.abort();
-  for (const event of ["pointerdown", "keydown", "focusin"]) stage.addEventListener(event, stop, { signal: player.signal });
   if (calm.matches) return;
+  let player: AbortController | null = null;
+  playButton.hidden = false;
+
+  async function run(): Promise<void> {
+    player = new AbortController();
+    playButton.textContent = "Stop";
+    // Nobody asked for these changes, so a screen reader doesn't read them out.
+    for (const region of [status, result]) region.setAttribute("aria-live", "off");
+    await play(player.signal);
+    for (const region of [status, result]) region.removeAttribute("aria-live");
+    playButton.textContent = "Play again";
+    player = null;
+  }
+
   const seen = new IntersectionObserver(
     ([entry]) => {
       if (!entry?.isIntersecting) return;
       seen.disconnect();
-      void play(player.signal);
+      void run();
     },
     { rootMargin: "0px 0px -45% 0px" },
   );
   seen.observe(book);
-  player.signal.addEventListener("abort", () => seen.disconnect());
+  for (const event of ["pointerdown", "keydown", "focusin"]) {
+    stage.addEventListener(event, ({ target }) => {
+      seen.disconnect();
+      if (target !== playButton) player?.abort();
+    });
+  }
+  playButton.addEventListener("click", () => {
+    if (player) return player.abort();
+    restore();
+    openSheet("actuals");
+    openFile("memo");
+    void run();
+  });
 
   async function play(signal: AbortSignal): Promise<void> {
     const pointer = $(stage, ".pointer");
@@ -344,6 +391,7 @@ export function startStage(stage: HTMLElement): void {
     } catch {
       // Someone took over. A half-typed amount goes back to what it was.
       if (document.activeElement !== cell) cell.value = written(accounts[1]!.amounts[2]!);
+      if (selected?.contains(cell)) content.textContent = cell.value.replaceAll(",", "");
     } finally {
       pointer.classList.remove("is-on");
     }

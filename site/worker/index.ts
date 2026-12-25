@@ -17,7 +17,8 @@ export default {
     const answer = await join(request, env);
     if (request.headers.get("Accept")?.includes("application/json")) return Response.json(answer, { status: answer.status });
     // Without JavaScript the browser submits the form itself. The page shows the message that the address points to.
-    return Response.redirect(`${url.origin}/#${answer.ok ? "joined" : "not-joined"}`, 303);
+    const shown = answer.ok ? "joined" : answer.status === 400 || answer.status === 413 ? "not-joined" : "not-saved";
+    return Response.redirect(`${url.origin}/#${shown}`, 303);
   },
 } satisfies ExportedHandler<Env>;
 

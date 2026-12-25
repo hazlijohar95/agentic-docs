@@ -1,4 +1,5 @@
 import { LIMITS, reportOf, SAMPLE } from "./demo/model.ts";
+import { roving } from "./demo/roving.ts";
 import { startStage } from "./demo/stage.ts";
 import { money } from "../../src/lib/format.ts";
 
@@ -11,7 +12,7 @@ const one = <T extends HTMLElement>(selector: string, root: ParentNode = documen
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Each part works on its own, so a fault in a demo never takes the waitlist with it. */
-for (const start of [waitlist, () => startStage(one(".stage")), navigation, limits, differences, links, setup, conversation, name]) {
+for (const start of [waitlist, shortcut, () => startStage(one(".stage")), navigation, limits, differences, links, setup, conversation, name]) {
   try {
     start();
   } catch (cause) {
@@ -21,28 +22,55 @@ for (const start of [waitlist, () => startStage(one(".stage")), navigation, limi
 
 function waitlist(): void {
   for (const form of all<HTMLFormElement>("form.join")) {
-    const [message, button] = [one(".join-message", form), one<HTMLButtonElement>("button", form)];
+    const [message, button, field] = [one(".join-message", form), one<HTMLButtonElement>("button", form), one<HTMLInputElement>('input[type="email"]', form)];
+    const label = button.textContent;
+    const refuse = (text: string, isAddress = false) => {
+      message.textContent = text;
+      form.classList.add("is-refused");
+      field.setAttribute("aria-invalid", String(isAddress));
+      field.focus();
+    };
+    field.addEventListener("input", () => field.removeAttribute("aria-invalid"));
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      button.disabled = true;
+      const body = new FormData(form);
       form.classList.remove("is-refused");
-      const say = (text: string, ok: boolean) => {
-        message.textContent = text;
-        form.classList.toggle("is-joined", ok);
-        form.classList.toggle("is-refused", !ok);
-      };
+      message.textContent = "";
+      // The button keeps its width, so that the field beside it doesn't move.
+      button.style.minWidth = `${button.offsetWidth}px`;
+      button.textContent = "Joining…";
+      button.disabled = true;
       try {
-        const response = await fetch(form.action, { method: "POST", body: new FormData(form), headers: { Accept: "application/json" } });
+        const response = await fetch(form.action, { method: "POST", body, headers: { Accept: "application/json" } });
         const answer: unknown = await response.json();
         const text = typeof answer === "object" && answer && "message" in answer ? String(answer.message) : "That didn’t work. Try again in a moment.";
-        say(response.ok ? `${text} We’ll email you when it opens.` : text, response.ok);
+        if (!response.ok) return refuse(text, response.status === 400 || response.status === 413);
+        message.textContent = `${text} We’ll email you when the hosted version opens.`;
+        form.classList.add("is-joined");
       } catch {
-        say("We couldn’t reach the server. Check your connection and try again.", false);
+        refuse("We couldn’t reach the server. Check your connection and try again.");
       } finally {
         button.disabled = false;
+        button.textContent = label;
       }
     });
   }
+}
+
+/** The button in the menu goes to the email field, and is only there while no form is on screen. */
+function shortcut(): void {
+  const [button, last] = [one(".tab-join"), one("#waitlist")];
+  const inView = new Set<Element>();
+  const seen = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) inView[isIntersecting ? "add" : "delete"](target);
+    button.classList.toggle("is-away", inView.size > 0);
+  });
+  for (const form of all("form.join")) seen.observe(form);
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    last.scrollIntoView();
+    one<HTMLInputElement>('input[type="email"]', last).focus({ preventScroll: true });
+  });
 }
 
 /** The tabs at the bottom show which section is being read, and how far. */
@@ -80,7 +108,7 @@ function limits(): void {
     output.textContent = money(slider.valueAsNumber);
     count.textContent = String(marked.size);
     for (const row of rows) row.classList.toggle("is-marked", marked.has(one("span", row).textContent));
-    slider.style.setProperty("--at", `${(slider.valueAsNumber / Number(slider.max)) * 100}%`);
+    slider.style.setProperty("--at", `${((slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min))) * 100}%`);
   };
   slider.addEventListener("input", draw);
   draw();
@@ -96,41 +124,48 @@ function differences(): void {
   });
 }
 
-/** Pointing at a value shows where it is on the page, and the other way round. */
+/** Pointing at a value, or moving to it with the keyboard, shows where it is on the page, and the other way round. */
 function links(): void {
   const demo = one(".source-demo");
   const [note, wires] = [one(".extract-note", demo), demo.querySelector(".wires")!];
+  const values = all(".extract td", demo);
   let open = "c4";
   const draw = () => {
     const [printed, value] = [".invoice", ".extract"].map((side) => one(`${side} [data-link="${open}"]`, demo)) as [HTMLElement, HTMLElement];
     for (const cell of all("[data-link]", demo)) cell.classList.toggle("is-linked", cell === printed || cell === value);
     const quote = printed.textContent;
-    note.textContent = value.classList.contains("to-check") ? `${value.textContent}: Claude was unsure about this value.` : `${value.textContent}: matches “${quote}” on page 1.`;
+    note.textContent = value.classList.contains("to-check") ? `${value.textContent}: the number differs from the document, which says ${quote}.` : `${value.textContent}: matches “${quote}” on page 1.`;
     wires.replaceChildren();
     const [box, page, from, table, to] = [demo, one(".invoice", demo), printed, one(".extract table", demo), value].map((element) => element.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect, DOMRect, DOMRect];
     if (table.left < page.right) return;
-    // From the edge of the page to the edge of the table, so that the arrow doesn't cross out other values.
-    const [x1, y1, x2, y2] = [page.right - box.left - 20, from.top - box.top + from.height / 2, table.left - box.left - 3, to.top - box.top + to.height / 2];
-    wires.innerHTML = `<marker id="arrow-scan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 10 5 0 9z" class="arrowhead"/></marker><path d="M${x1} ${y1}L${x2} ${y2}" marker-end="url(#arrow-scan)"/><circle cx="${x1}" cy="${y1}" r="3.5"/>`;
+    // Along the bottom of both rows, so that the arrow gets to the value without crossing out others.
+    const [x1, y1, x2, y2] = [from.right - box.left, from.bottom - box.top, to.left - box.left, to.bottom - box.top];
+    wires.innerHTML = `<marker id="arrow-scan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 10 5 0 9z" class="arrowhead"/></marker><path d="M${x1} ${y1}L${page.right - box.left - 20} ${y1}L${table.left - box.left - 16} ${y2}L${x2} ${y2}" marker-end="url(#arrow-scan)"/><circle cx="${x1}" cy="${y1}" r="3.5"/>`;
   };
-  demo.addEventListener("pointerover", ({ target }) => {
+  const follow = ({ target }: Event) => {
     const link = target instanceof Element ? target.closest<HTMLElement>("[data-link]")?.dataset.link : undefined;
     if (!link || link === open) return;
     open = link;
     draw();
-  });
+  };
+  for (const value of values) value.tabIndex = value.dataset.link === open ? 0 : -1;
+  roving(demo, ".extract td");
+  demo.addEventListener("pointerover", follow);
+  demo.addEventListener("focusin", follow);
   new ResizeObserver(draw).observe(demo);
   void document.fonts.ready.then(draw);
 }
 
 function setup(): void {
-  for (const copy of all(".setup .copy")) {
+  for (const item of all(".setup-item")) {
+    const [copy, code] = [one(".copy", item), one("pre", item)];
+    const label = copy.innerHTML;
     copy.addEventListener("click", async () => {
-      copy.textContent = await navigator.clipboard.writeText(copy.nextElementSibling!.textContent).then(
+      copy.textContent = await navigator.clipboard.writeText(code.textContent).then(
         () => "Copied",
         () => "Copy failed",
       );
-      setTimeout(() => (copy.textContent = "Copy"), 1600);
+      setTimeout(() => (copy.innerHTML = label), 1600);
     });
   }
 }
