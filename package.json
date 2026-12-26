@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env node_modules/vite/bin/vite.js",
     "build": "tsc && vite build",
+    "deploy": "tsc && vite build --outDir web/dist && cp -R web/public/. web/dist && cd web && cf deploy dist",
     "start": "node --env-file-if-exists=.env server/index.ts",
     "typecheck": "tsc",
     "test": "vitest run --dir tests"
@@ -42,6 +43,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "cf": "^1.4.0",
     "fake-indexeddb": "^6.2.9",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",

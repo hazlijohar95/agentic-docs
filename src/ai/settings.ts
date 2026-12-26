@@ -56,16 +56,19 @@ export function refuseSettings(settings: ModelSettings): string | null {
 export const refuseAddress = (url: string): string | null =>
   URL.canParse(url) && /^https?:$/.test(new URL(url).protocol) ? null : "Enter the full base URL, such as https://api.openai.com/v1 or http://localhost:11434/v1.";
 
+export const isThisComputer = (url: string): boolean => URL.canParse(url) && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+
 /** Why a key can't be sent to an address from a browser, or null. */
 export function refuseKey(url: string, apiKey: string): string | null {
-  const { protocol, hostname } = new URL(url);
-  const isHere = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
-  return apiKey && protocol === "http:" && !isHere ? "This address isn't encrypted, so others on the network could read the key. Use https." : null;
+  return apiKey && new URL(url).protocol === "http:" && !isThisComputer(url) ? "This address isn't encrypted, so others on the network could read the key. Use https." : null;
 }
 
-/** Who gets what is sent, as the end of a sentence. `server` is who the server asks, or null while that isn't known. */
-export function recipient(settings: ModelSettings, server: string | null): string {
-  if (settings.use === "server") return server ? `${server}, through this app's server` : "this app's server";
+/**
+ * Who gets what is sent, as the end of a sentence, or null when a model has to be chosen first. `server` is who the
+ * server asks: null when it has no model, and undefined while that isn't known.
+ */
+export function recipient(settings: ModelSettings, server: string | null | undefined): string | null {
+  if (settings.use === "server") return server === undefined ? "this app's server" : server && `${server}, through this app's server`;
   if (settings.use === "claude") return "Anthropic";
   return URL.canParse(settings.url) ? new URL(settings.url).host : settings.url;
 }

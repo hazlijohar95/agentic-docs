@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { ModelSettings } from "./ai/settings.ts";
 import type { Check, Command } from "./jobs/job.ts";
 import type { Operation } from "./jobs/operations.ts";
@@ -25,8 +25,12 @@ const doesSomething = ({ operations, changes }: Proposal) => changes.length > 0 
 interface Props {
   assistant: Assistant;
   settings: ModelSettings;
-  /** Who gets the questions. */
-  recipient: string;
+  /** Who gets the questions, or null when a model has to be chosen first. */
+  recipient: string | null;
+  hasServerModel: boolean;
+  /** Whether the form to choose a model is open. */
+  choosing: boolean;
+  onChoosing: (choosing: boolean) => void;
   suggestions: Command[];
   failedChecks: Check[];
   proposal: Proposal | null;
@@ -43,9 +47,8 @@ interface Props {
 
 /** Suggests the next step, answers questions, and shows exactly what a change does before anything is written. */
 export function AssistantPanel(props: Props) {
-  const { assistant, settings, proposal } = props;
+  const { assistant, settings, proposal, recipient, choosing, onChoosing } = props;
   const { entries, writing, isRunning, error } = assistant;
-  const [choosing, setChoosing] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
@@ -55,10 +58,11 @@ export function AssistantPanel(props: Props) {
     return (
       <ModelForm
         settings={settings}
-        onClose={() => setChoosing(false)}
+        hasServerModel={props.hasServerModel}
+        onClose={() => onChoosing(false)}
         onSave={(next) => {
           props.onSettings(next);
-          setChoosing(false);
+          onChoosing(false);
         }}
       />
     );
@@ -98,7 +102,7 @@ export function AssistantPanel(props: Props) {
         className="composer"
         onSubmit={(event) => {
           event.preventDefault();
-          assistant.ask(assistant.question);
+          if (recipient) assistant.ask(assistant.question);
         }}
       >
         <textarea
@@ -110,14 +114,14 @@ export function AssistantPanel(props: Props) {
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
-            assistant.ask(assistant.question);
+            if (recipient) assistant.ask(assistant.question);
           }}
         />
         <div className="composer-row">
           <p className="muted">
-            Your question and the cells it reads go to {props.recipient}.{" "}
-            <button type="button" className="link" disabled={isRunning} onClick={() => setChoosing(true)}>
-              Change model
+            {recipient ? `Your question and the cells it reads go to ${recipient}.` : "To ask, use your own AI key or a model on your computer."}{" "}
+            <button type="button" className="link" disabled={isRunning} onClick={() => onChoosing(true)}>
+              {recipient ? "Change model" : "Choose a model"}
             </button>
           </p>
           {isRunning ? (
@@ -125,7 +129,7 @@ export function AssistantPanel(props: Props) {
               Stop
             </button>
           ) : (
-            <button type="submit" className="button button-primary" disabled={!assistant.question.trim()}>
+            <button type="submit" className="button button-primary" disabled={!recipient || !assistant.question.trim()}>
               Send
             </button>
           )}

@@ -24,12 +24,14 @@ function api(): Plugin {
 
 /** pdf.js fetches fonts, character maps and image decoders by name at run time, so the build has to carry them. */
 function pdfjsAssets(): Plugin {
+  let output = "dist";
   return {
     name: "pdfjs-assets",
     apply: "build",
+    configResolved: ({ build }) => void (output = build.outDir),
     closeBundle() {
       for (const folder of ["cmaps", "iccs", "standard_fonts", "wasm"]) {
-        cpSync(`node_modules/pdfjs-dist/${folder}`, `dist/pdfjs/${folder}`, { recursive: true });
+        cpSync(`node_modules/pdfjs-dist/${folder}`, `${output}/pdfjs/${folder}`, { recursive: true });
       }
     },
   };

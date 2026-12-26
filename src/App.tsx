@@ -283,7 +283,7 @@ export function App() {
             initialSourcedCells={project.sourcedCells}
             incoming={incoming}
             visible={showWorkspace || showBoth}
-            serverModel={account.server?.recipient ?? null}
+            serverModel={account.server?.recipient}
             inAccount={inAccount}
             output={showBoth ? output.kind : null}
             onFigures={setLive}
