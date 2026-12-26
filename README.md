@@ -217,7 +217,9 @@ Code: `src/ai/model.ts` is what the app needs from a model, and `claude.ts` and 
 
 ### Figures from any workbook
 
-Select cells, open Figures and give them a name. One cell becomes text with its number format, and several become a table whose first row is the heading. "Write a memo" and "Make slides" then use every named figure, after those of the report if the workbook has one.
+When you open a workbook in which nothing is named, the Figures panel lists the results and small tables that stand out, with a few ticked. Choose "Write a memo" or "Make slides" and they are named and linked in one step. This is done with rules in the browser, without AI: totals, sums and formulas come first, and `src/lib/find-figures.ts` has the details. The company, period and currency it finds go under the title once you have checked them. The company and currency are remembered in your browser for the next file.
+
+To choose for yourself, select cells, open Figures and give them a name. One cell becomes text with its number format, and several become a table whose first row is the heading. "Write a memo" and "Make slides" then use every named figure, after those of the report if the workbook has one.
 
 The name is an ordinary Excel name that starts with `fig_`, such as `fig_Gross_margin`. You can also add one in Excel's Name Manager, where it follows its cells when rows are added. Names keep only letters, digits and underscores, so "Gross margin %" reads "Gross margin".
 

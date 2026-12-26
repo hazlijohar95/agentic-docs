@@ -1,3 +1,4 @@
+import { SAMPLE_COMPANY } from "../lib/sample.ts";
 import { SAMPLE_ACTUALS } from "./budget-vs-actual.ts";
 import { comparisonJob, type Line } from "./comparison.ts";
 
@@ -35,7 +36,7 @@ export const yearOnYear = comparisonJob({
     periods: { title: "Last year has the same periods, one year earlier", match: (actual, base) => actual.toLowerCase() === yearLater(base).toLowerCase() },
   },
   sample: {
-    inputs: { company: "Sample company (fictional)", period: "January to March 2026", currency: "USD", amount: 10_000, share: 0.05 },
+    inputs: { company: SAMPLE_COMPANY, period: "January to March 2026", currency: "USD", amount: 10_000, share: 0.05 },
     actuals: { periods: ["Jan 2026", "Feb 2026", "Mar 2026"], lines: SAMPLE_ACTUALS },
     base: { periods: ["Jan 2025", "Feb 2025", "Mar 2025"], lines: SAMPLE_LAST_YEAR },
   },

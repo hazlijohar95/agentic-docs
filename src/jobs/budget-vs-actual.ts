@@ -1,3 +1,4 @@
+import { SAMPLE_COMPANY } from "../lib/sample.ts";
 import { comparisonJob, type Line } from "./comparison.ts";
 
 const PERIODS = ["Jan 2026", "Feb 2026", "Mar 2026"];
@@ -42,7 +43,7 @@ export const budgetVsActual = comparisonJob({
     periods: { title: "Both sheets have the same periods", match: (actual, base) => actual.toLowerCase() === base.toLowerCase() },
   },
   sample: {
-    inputs: { company: "Sample company (fictional)", period: "January to March 2026", currency: "USD", amount: 10_000, share: 0.05 },
+    inputs: { company: SAMPLE_COMPANY, period: "January to March 2026", currency: "USD", amount: 10_000, share: 0.05 },
     actuals: { periods: PERIODS, lines: SAMPLE_ACTUALS },
     base: { periods: PERIODS, lines: SAMPLE_BUDGET },
   },
