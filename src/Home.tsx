@@ -12,20 +12,22 @@ interface Props {
   /** The workbook that is still open, if any. */
   open: { id: string; fileName: string } | null;
   onStart: (job: Job) => void;
+  onSample: () => void;
   onBlank: () => void;
   onDocument: () => void;
   onBlankOutput: (kind: OutputKind) => void;
   onOpenFile: () => void;
 }
 
-export function Home({ open, onStart, onBlank, onDocument, onBlankOutput, onOpenFile }: Props) {
-  const [saved, setSaved] = useState<SavedFile[]>([]);
+export function Home({ open, onStart, onSample, onBlank, onDocument, onBlankOutput, onOpenFile }: Props) {
+  const [saved, setSaved] = useState<SavedFile[] | null>(null);
   const [showAll, setShowAll] = useState(false);
   // Without storage there is nothing to list. The workspace says so when a save fails.
   const refresh = () => listFiles().then(setSaved, () => setSaved([]));
   useEffect(() => void refresh(), []);
 
-  const others = saved.filter(({ id }) => id !== open?.id);
+  const others = (saved ?? []).filter(({ id }) => id !== open?.id);
+  const isNew = saved?.length === 0 && !open;
   const remove = async ({ id, fileName }: SavedFile) => {
     if (!window.confirm(`Delete ${fileName} from this browser? This can't be undone.`)) return;
     await deleteFile(id).catch(() => undefined);
@@ -38,7 +40,20 @@ export function Home({ open, onStart, onBlank, onDocument, onBlankOutput, onOpen
         <p className="brand">
           <Mark /> Agentic Docs
         </p>
-        <h1>What are you working on?</h1>
+        <h1>{isNew ? "Start with your spreadsheet" : "What are you working on?"}</h1>
+        {isNew && (
+          <div className="welcome">
+            <p>Pick the numbers that matter, and get a memo or slides that stay linked to them.</p>
+            <button type="button" className="dropzone" onClick={onOpenFile}>
+              <strong>Drop an Excel file here</strong>
+              <span>or choose one. It stays in this browser.</span>
+            </button>
+            <button type="button" className="link" onClick={onSample}>
+              No file at hand? Try a sample
+            </button>
+            <h2>Or start with a job</h2>
+          </div>
+        )}
         {open && (
           <a className="continue" href={addressOf("workbook", open.id)}>
             <span>Continue</span>

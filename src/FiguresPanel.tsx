@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { address } from "./lib/workbook.ts";
+import { address, type Workbook } from "./lib/workbook.ts";
+import type { FoundFigure } from "./lib/find-figures.ts";
 import { addressOfCells, type Cells, keyOf, labelOf, type NamedFigure, sameKey } from "./lib/named-figures.ts";
 import { addressOf, type OutputKind } from "./lib/kinds.ts";
 import { listFiles, type SavedFile } from "./lib/saved.ts";
 import type { Figures } from "./office/figures.ts";
+import { StartPanel } from "./StartPanel.tsx";
 
 interface Props {
   figures: NamedFigure[];
@@ -27,20 +29,29 @@ interface Props {
   published: Figures;
   /** Puts a figure in the file beside the workbook. With cells, they get the name first. */
   onInsert: (key: string, cells: Cells | null) => void;
+  /** Numbers to start from while nothing is named, or null. */
+  start: { workbook: Workbook; found: FoundFigure[] } | null;
+  onStart: (kind: OutputKind, figures: FoundFigure[], about: string) => void;
 }
 
 const PLACES: Record<OutputKind, { button: string; help: string }> = {
-  document: { button: "Insert in document", help: "Click in the document where a number should go. Then select its cells here and insert them." },
-  slides: { button: "Insert on slide", help: "Go to a slide, then select cells here and insert them." },
+  document: { button: "Insert in document", help: "Change a number here, and the document offers the update. To add one, click in the document where it should go, select its cells here and insert them." },
+  slides: { button: "Insert on slide", help: "Change a number here, and the slides offer the update. To add one, go to a slide, select its cells here and insert them." },
 };
 
 /** Names cells of any workbook, so that a memo and slides can show them and be updated later. */
-export function FiguresPanel({ figures, selection, suggestion, busy, unpublished, refuse, onName, onSelect, onPublish, workbook, output, published, onInsert }: Props) {
+export function FiguresPanel({ figures, selection, suggestion, busy, unpublished, refuse, onName, onSelect, onPublish, workbook, output, published, onInsert, start, onStart }: Props) {
   const own = Object.entries(published).filter(([key]) => !figures.some((figure) => figure.key === key));
   return (
     <section className="assistant" aria-label="Figures">
-      <h2>Figures</h2>
-      <p className="muted">{output ? PLACES[output].help : "Name cells to use them in a memo or on slides. When a number changes here, you can update those files."}</p>
+      {start ? (
+        <StartPanel {...start} busy={busy} onSelect={onSelect} onStart={onStart} />
+      ) : (
+        <>
+          <h2>Figures</h2>
+          <p className="muted">{output ? PLACES[output].help : "Name cells to use them in a memo or on slides. When a number changes here, you can update those files."}</p>
+        </>
+      )}
       {selection ? (
         // A new selection starts with its own suggestion.
         <NameForm key={addressOfCells(selection)} {...{ figures, selection, suggestion, busy, refuse, onName, output, onInsert }} />
@@ -87,14 +98,14 @@ export function FiguresPanel({ figures, selection, suggestion, busy, unpublished
         </>
       )}
       {!output && <FilesMade workbook={workbook} />}
-      <div className="actions">
+      {!start && <div className="actions">
         <button type="button" className={output ? "button" : "button button-primary"} disabled={busy || !!unpublished} title={unpublished ?? undefined} onClick={() => onPublish("document")}>
           Write a memo
         </button>
         <button type="button" className="button" disabled={busy || !!unpublished} title={unpublished ?? undefined} onClick={() => onPublish("slides")}>
           Make slides
         </button>
-      </div>
+      </div>}
     </section>
   );
 }

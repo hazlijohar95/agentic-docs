@@ -62,8 +62,23 @@ export function runOperations(engine: Engine, bytes: Uint8Array, operations: Ope
       throw refuse(operations.length > 1 ? `Step ${step + 1} of ${operations.length} can't be done, so nothing was changed. ${error.message}` : error.message);
     }
   };
-  // Opening and saving takes most of the time in a large workbook, so edits that follow each other share it.
+  let naming: { key: string; cells: Cells; step: number }[] = [];
+  // Opening and saving takes most of the time in a large workbook, so operations of one sort that follow each other share it.
   const finish = () => {
+    if (naming.length) {
+      const names = naming;
+      naming = [];
+      withWorkbook(engine, file, (workbook) => {
+        workbook.calculate();
+        for (const { key, cells, step } of names) {
+          attempt(step, () => {
+            const reason = refuseName(workbook, key, cells);
+            if (reason) throw refuse(reason);
+          });
+        }
+      });
+      file = names.reduce((file, { key, cells }) => setName(file, key, cells), file);
+    }
     if (!waiting.length) return;
     const edits = waiting;
     waiting = [];
@@ -75,7 +90,15 @@ export function runOperations(engine: Engine, bytes: Uint8Array, operations: Ope
     });
   };
   operations.forEach((operation, step) => {
-    if (isResaved(operation)) return void waiting.push({ edit: (workbook) => editContent(workbook, operation, options), step });
+    if (isResaved(operation)) {
+      if (naming.length) finish();
+      return void waiting.push({ edit: (workbook) => editContent(workbook, operation, options), step });
+    }
+    if (waiting.length) finish();
+    if (operation.do === "name_figure" && operation.cells !== null) {
+      const { name, cells } = operation;
+      return void naming.push({ ...attempt(step, () => ({ key: figureKey(name), cells: blockOf(cells) })), step });
+    }
     finish();
     file = attempt(step, () => changeFile(engine, file, operation, options));
   });
@@ -104,23 +127,19 @@ function withWorkbook<T>(engine: Engine, bytes: Uint8Array, use: (workbook: Work
   }
 }
 
+function figureKey(name: string): string {
+  const key = isKey(name) ? name : keyOf(name);
+  if (!key) throw refuse(`"${name}" can't be the name of a figure. Use letters or digits.`);
+  return key;
+}
+
 // ---- What changes the file itself ----
 
 function changeFile(engine: Engine, file: Uint8Array, operation: Operation, { job }: Options): Uint8Array {
   if (operation.do === "name_figure") {
-    const key = isKey(operation.name) ? operation.name : keyOf(operation.name);
-    if (!key) throw refuse(`"${operation.name}" can't be the name of a figure. Use letters or digits.`);
-    const cells = operation.cells === null ? null : blockOf(operation.cells);
-    withWorkbook(engine, file, (workbook) => {
-      if (!cells) {
-        if (!readNamedFigures(workbook).some((figure) => sameKey(figure.key, key))) throw refuse(`This workbook has no figure called ${labelOf(key)}.`);
-        return;
-      }
-      workbook.calculate();
-      const reason = refuseName(workbook, key, cells);
-      if (reason) throw refuse(reason);
-    });
-    return setName(file, key, cells);
+    const key = figureKey(operation.name);
+    if (!withWorkbook(engine, file, (workbook) => readNamedFigures(workbook).some((figure) => sameKey(figure.key, key)))) throw refuse(`This workbook has no figure called ${labelOf(key)}.`);
+    return setName(file, key, null);
   }
   const [change] = structuresOf([operation]);
   if (!change) return file;

@@ -9,8 +9,10 @@ import { DocumentPane, type Extracting } from "./DocumentPane.tsx";
 import { FiguresPanel } from "./FiguresPanel.tsx";
 import type { CellRef, Command, Job, Publication } from "./jobs/job.ts";
 import type { Operation } from "./jobs/operations.ts";
+import { publishNamed } from "./jobs/named-publication.ts";
 import { PublishError, publishOpen, refuseName, refuseStructure } from "./jobs/publish.ts";
 import { openDocument, type SourceDocument } from "./lib/document.ts";
+import { findFigures, type FoundFigure } from "./lib/find-figures.ts";
 import type { OutputKind } from "./lib/kinds.ts";
 import { type Cells, labelOf, type NamedFigure, readCells, readNamedFigures, referenceTo, suggestLabel } from "./lib/named-figures.ts";
 import { type ReviewCell, type ReviewColumn, type ReviewTable, reviewTable } from "./lib/review.ts";
@@ -343,6 +345,12 @@ export function Workspace({
     () => (panel === "figures" && workbook && selectedCells ? suggestLabel(workbook, selectedCells, figures.map(({ key }) => key)) : ""),
     [panel, workbook, selectedCells, figures],
   );
+  /** While nothing is named or made, the panel offers what stands out instead of an empty list. */
+  const start = useMemo(() => {
+    if (!workbook || job || figures.length || output || panel !== "figures") return null;
+    const found = findFigures(workbook);
+    return found.length ? { workbook, found } : null;
+  }, [workbook, job, figures, output, panel, revision]);
   const refuse = useCallback((key: string, cells: Cells) => (workbook ? refuseName(workbook, key, cells) : null), [workbook, revision]);
 
   const writeName = async (key: string, cells: Cells | null) => {
@@ -350,6 +358,14 @@ export function Workspace({
     if (cells) setTarget({ sheet: cells.sheet, ...cells.start });
   };
   const nameFigure = (key: string, cells: Cells | null) => attempt(() => writeName(key, cells));
+
+  const startWith = (kind: OutputKind, found: FoundFigure[], about: string) =>
+    attempt(async () => {
+      await operate(found.map(({ key, cells }) => ({ do: "name_figure", name: key, cells: referenceTo(cells) })), "person");
+      const id = await keep();
+      if (!id) throw new Error("The workbook could not be saved, so nothing can be linked to it.");
+      onPublish(kind, publishNamed(fileName, found, about), id);
+    });
 
   /** Puts a figure in the file beside the workbook, and names its cells first when they have no name yet. */
   const insertFigure = (key: string, cells: Cells | null) =>
@@ -784,6 +800,8 @@ export function Workspace({
             output={output}
             published={published}
             onInsert={(key, cells) => void insertFigure(key, cells)}
+            start={start}
+            onStart={(kind, found, about) => void startWith(kind, found, about)}
           />
         )}
         {panel === "documents" && (

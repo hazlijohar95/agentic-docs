@@ -6,10 +6,10 @@ import type { Publication } from "./job.ts";
 
 const VALUES_ON_SLIDE = 4;
 
-/** The memo and slides for a workbook without a report: every figure that was named in it, in the order of the sheets. */
-export function publishNamed(fileName: string, named: NamedFigure[]): Publication {
+/** The memo and slides for a workbook without a report: every figure that was named in it, in the order of the sheets. `about` stands under the title. */
+export function publishNamed(fileName: string, named: NamedFigure[], about = ""): Publication {
   const title = fileName.replace(/\.\w+$/, "").trim() || "Figures";
-  const subtitle = `Figures from ${fileName || "the workbook"}`;
+  const subtitle = about || `Figures from ${fileName || "the workbook"}`;
   return {
     figures: usableFigures(named),
     document: { fileName: `${title} memo.docx`, blocks: [{ type: "title", text: title }, { type: "subtitle", text: subtitle }, ...blocksOf(named)] },

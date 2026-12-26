@@ -6,6 +6,7 @@ import type { Job, Publication } from "./jobs/job.ts";
 import { readDocument, type SourceDocument } from "./lib/document.ts";
 import { addressOf, createOutput, type FileKind, fetchBlank, KINDS, kindOf, type OutputKind, parseAddress } from "./lib/kinds.ts";
 import { findLoss } from "./lib/loss.ts";
+import { createSample, SAMPLE_FILE } from "./lib/sample.ts";
 import { loadOutput, loadWorkbook } from "./lib/saved.ts";
 import type { SourcedCells } from "./lib/sheet.ts";
 import { applyEdit, type Difference, findDifferences } from "./lib/workbook.ts";
@@ -175,10 +176,17 @@ export function App() {
       return { ...NEW, id: crypto.randomUUID(), file: toArrayBuffer(bytes), fileName: job.fileName, job, firstSheet: job.firstSheet, panel: "assistant" };
     });
 
+  const startSample = () =>
+    open(async () => {
+      const bytes = applyEdit(await initWasm(), await fetchBlank("workbook"), createSample);
+      return { ...NEW, id: crypto.randomUUID(), file: toArrayBuffer(bytes), fileName: SAMPLE_FILE, job: null, panel: "figures" };
+    });
+
   const openWorkbook = (source: File) =>
     open(async () => {
       const file = await source.arrayBuffer();
-      return { ...NEW, id: crypto.randomUUID(), file, fileName: source.name, ...(await inspectFile(file)), panel: "assistant" };
+      const found = await inspectFile(file);
+      return { ...NEW, id: crypto.randomUUID(), file, fileName: source.name, ...found, panel: found.job ? "assistant" : "figures" };
     });
 
   const openFiles = async (files: File[]) => {
@@ -291,6 +299,7 @@ export function App() {
           <Home
             open={project}
             onStart={(job) => void startJob(job)}
+            onSample={() => void startSample()}
             onBlank={() => void startBlank("assistant")}
             onDocument={() => void startBlank("documents")}
             onBlankOutput={(kind) => void newOutput(kind, null, null)}
