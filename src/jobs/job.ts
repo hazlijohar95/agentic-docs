@@ -95,6 +95,8 @@ export interface Job {
   commands: Command[];
   /** Sheets that a command makes again. A cell there can hold another account afterwards, so it can't be named as a figure. */
   rebuilt: string[];
+  /** The first rows and columns of a sheet that the job finds by their place, so none can be added or taken out there. */
+  fixed: { sheet: string; rows: number; cols: number }[];
   inputs: InputField[];
   checks: (workbook: Workbook) => Check[];
   /** Null until the workbook has what the report needs. */

@@ -465,6 +465,12 @@ export function comparisonJob({ basis, sample, ...about }: Definition): Comparis
     recognizes: (workbook) => !missingSheet(workbook, basis),
     commands: commandsFor(basis),
     rebuilt: [VARIANCE],
+    fixed: [
+      { sheet: INPUTS, rows: inputRow.percent + 1, cols: 2 },
+      { sheet: ACTUALS, rows: 1, cols: 3 },
+      { sheet: basis.name, rows: 1, cols: 3 },
+      { sheet: VARIANCE, rows: 1, cols: COL.comment + 1 },
+    ],
     inputs: [
       { label: "Company", kind: "text", sheet: INPUTS, row: inputRow.company, col: 1 },
       { label: "Period", kind: "text", sheet: INPUTS, row: inputRow.period, col: 1 },

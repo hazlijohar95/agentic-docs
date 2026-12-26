@@ -1,7 +1,8 @@
 import { address, type Engine, findDifferences, readFormulas, readValue, type Workbook } from "../lib/workbook.ts";
 import { addressOfCells, type Cells, type NamedFigure, readCells, readNamedFigures, sameKey } from "../lib/named-figures.ts";
 import { jobs } from "./index.ts";
-import type { Publication } from "./job.ts";
+import type { Structure } from "../lib/structure.ts";
+import type { Job, Publication } from "./job.ts";
 import { addNamed, publishNamed } from "./named-publication.ts";
 
 /** Why a workbook has nothing to publish. The message is written for the person who sent it. */
@@ -86,6 +87,15 @@ export function refuseName(workbook: Workbook, key: string, cells: Cells): strin
   const report = job?.report(workbook);
   const own = job && report?.totals.length && !job.problem(workbook) ? Object.keys(job.publish(report).figures) : [];
   return own.some((other) => sameKey(other, key)) ? "The report has a figure with this name. Choose another one." : null;
+}
+
+/** Why a job's workbook can't get or lose rows or columns here, or null. */
+export function refuseStructure(job: Job | null, { sheet, axis, at }: Structure): string | null {
+  const fixed = job?.fixed.find((item) => item.sheet === sheet);
+  const size = fixed && (axis === "row" ? fixed.rows : fixed.cols);
+  if (!job || !size || at >= size) return null;
+  const last = axis === "row" ? String(size) : address(0, size - 1).slice(0, -1);
+  return `${job.title} finds its content in the first ${size === 1 ? "" : `${size} `}${axis === "row" ? "row" : "column"}${size === 1 ? "" : "s"} of ${sheet} by place, so nothing can be added or deleted there. After ${axis === "row" ? "row" : "column"} ${last} you can.`;
 }
 
 /** Calculates a workbook that was just opened, and says where its results may not be those of the program that saved it. */

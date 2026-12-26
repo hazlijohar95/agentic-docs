@@ -170,6 +170,16 @@ The name is an ordinary Excel name that starts with `fig_`, such as `fig_Gross_m
 
 Code: `src/lib/named-figures.ts` reads them, `src/office/names.ts` writes a name into the file without touching the rest, and `src/jobs/named-publication.ts` lays out the memo and slides.
 
+### Rows and columns
+
+Right-click a cell or a heading to insert or delete rows and columns, or search for it with ⌘K. Select several to insert or delete that many. New ones get the format of the row or column you started from, and each change is one undo step.
+
+Everything that points at cells follows them: formulas on every sheet, names and so linked figures, tables, merged cells, filters, conditional formats, drop-down lists, comments, pictures and charts. A formula whose cells are deleted says `#REF!`, as in Excel. The change is made in the file itself, so macros and other content the engine doesn't know stay in it.
+
+It refuses, with the reason, where Excel would too: a part of a pivot table or of an array formula, the headings of a table, a protected sheet. It also refuses to delete a table column that a formula names. In a job's workbook the first rows and columns stay, because the job finds its content there by place.
+
+Code: `src/lib/structure.ts` has the rules for what moves where, `src/lib/formula.ts` changes the references in a formula, and `src/office/structure.ts` applies both to a file and writes the new results.
+
 ### Workbook and document side by side
 
 In a window at least 1080 pixels wide, a document or slides open beside the workbook they take their figures from. Click in the document, select cells in the sheet and choose "Insert in document": the cells get a name if they have none, and the figure lands at the caret or replaces the selected words. A table goes below the paragraph. On slides a figure takes free space on the slide you are on, or a new slide after it. When a number changes in the sheet, the file beside it says so at once, and still changes only when you choose to update.
@@ -241,7 +251,8 @@ To read the waitlist, find the id with `pnpm exec cf d1 list` and run `pnpm exec
 - Undo history doesn't survive a reload. For documents and slides it also ends when you go to another page.
 - A Word or PowerPoint file opened from disk doesn't know its workbook, so you choose which one to compare it with.
 - The downloaded workbook has the values, without the documents, source links or yellow marks.
-- Moving or sorting cells breaks their source links, because links belong to a cell address.
+- Moving or sorting cells breaks their source links, because links belong to a cell address. They do follow when rows or columns are added or deleted.
+- A new row in a table doesn't get the formulas of its calculated columns, and references through several sheets, such as `Jan:Mar!B5`, stay as they are when rows are added to one of them.
 - There is one access key and no accounts: everyone who has it can use everything, and every extraction spends API credit.
 
 ## Built with
