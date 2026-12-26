@@ -1,14 +1,15 @@
 import { initWasm } from "@extend-ai/react-xlsx/vanilla";
+import { strFromU8, unzipSync } from "fflate";
 import { budgetVsActual } from "../src/jobs/budget-vs-actual.ts";
 import { ACCOUNT_TYPES, type AccountType, type ComparisonJob, type Inputs, type Ledger, type Line } from "../src/jobs/comparison.ts";
-import type { CellRef, Comparison } from "../src/jobs/job.ts";
-import { calculateAndCompare, nameOf, refuseName, type Warning } from "../src/jobs/publish.ts";
+import type { Comparison } from "../src/jobs/job.ts";
+import { type Operation, OperationError, runOperations, structuresOf } from "../src/jobs/operations.ts";
+import { calculateAndCompare, nameOf, type Warning } from "../src/jobs/publish.ts";
 import { yearOnYear } from "../src/jobs/year-on-year.ts";
 import { readAmount } from "../src/lib/compare.ts";
 import { findLoss } from "../src/lib/loss.ts";
-import { addressOfCells, keyOf, type NamedFigure, parseCells, readNamedFigures, sameKey } from "../src/lib/named-figures.ts";
-import { type CellContent, type Engine, readValue, setContent, sheetNamed, type Workbook } from "../src/lib/workbook.ts";
-import { setName } from "../src/office/names.ts";
+import { addressOfCells, type NamedFigure, readNamedFigures } from "../src/lib/named-figures.ts";
+import { type CellContent, compareWorkbooks, type Engine, readValue, type Workbook } from "../src/lib/workbook.ts";
 import { openArchive } from "./archive.ts";
 import { asset, reading } from "./office.ts";
 import { OfficeError } from "./office-error.ts";
@@ -36,9 +37,8 @@ export type WorkbookTask =
   | { action: "start"; against: Against; inputs: Inputs }
   | { action: "import"; workbook: Uint8Array; sheet: SourceSheet; source: Uint8Array; from: Import }
   | { action: "write"; workbook: Uint8Array; sheet: SourceSheet; periods: string[]; lines: Line[] }
-  | { action: "set"; workbook: Uint8Array; cells: { cell: string; value: string | number }[] }
-  /** Names cells as a figure, in any Excel workbook. Without cells the name is removed. */
-  | { action: "name"; workbook: Uint8Array; name: string; cells: string | null }
+  /** Changes any Excel workbook. */
+  | { action: "change"; workbook: Uint8Array; operations: Operation[] }
   | { action: "compare" | "report"; workbook: Uint8Array };
 
 export interface WorkbookResult {
@@ -73,13 +73,8 @@ export async function runWorkbook(task: WorkbookTask): Promise<WorkbookResult> {
     }
     case "write":
       return edit(engine, task.workbook, fill(task.sheet, task), (workbook) => ({ ...summarize(task.periods, task.lines), ...figuresOn(workbook, task.sheet) }));
-    case "set":
-      {
-      const changed: object[] = [];
-      return edit(engine, task.workbook, (workbook, job) => void changed.push(...setCells(workbook, job, task.cells)), () => ({ changed }));
-    }
-    case "name":
-      return reading("workbook", () => nameFigure(engine, task.workbook, task.name, task.cells));
+    case "change":
+      return reading("workbook", () => changeWorkbook(engine, task.workbook, task.operations));
     case "compare":
       return edit(engine, task.workbook, (workbook, job) => {
         const command = job.commands.find(({ id }) => id === "compare")!;
@@ -101,7 +96,7 @@ function edit(engine: Engine, file: Uint8Array, change: JobEdit | null, describe
     if (format !== "xlsx") throw new OfficeError("wrong_file_type", "The workbook has to be an Excel file (.xlsx).");
     const workbook = engine.Workbook.fromBytes(bytes);
     try {
-      const job = Object.values(COMPARISONS).find((job) => job.recognizes(workbook));
+      const job = jobOf(workbook);
       if (!job) throw new OfficeError("unknown_job", "This workbook wasn't made here. It needs the sheets Inputs, Actuals, and Budget or Last year.");
       const warnings = calculateAndCompare(workbook);
       let saved: Uint8Array | null = null;
@@ -109,8 +104,7 @@ function edit(engine: Engine, file: Uint8Array, change: JobEdit | null, describe
         change(workbook, job);
         workbook.calculate();
         const result = workbook.saveXlsxBytes();
-        const lost = findLoss(bytes, () => result);
-        if (lost.length) throw new OfficeError("invalid_request", `Saving this workbook here would lose its ${lost.join(", ")}, so it was left alone. Make the change in Excel.`);
+        refuseLoss(bytes, result);
         saved = result;
       }
       return { file: saved, answer: { ...describe(workbook), ...describeReport(workbook, job, warnings) } };
@@ -120,32 +114,53 @@ function edit(engine: Engine, file: Uint8Array, change: JobEdit | null, describe
   });
 }
 
-function nameFigure(engine: Engine, file: Uint8Array, name: string, cells: string | null): WorkbookResult {
-  const refuse = (message: string) => new OfficeError("invalid_request", message);
+const MOST_CHANGES = 200;
+
+function changeWorkbook(engine: Engine, file: Uint8Array, operations: Operation[]): WorkbookResult {
   const { bytes, format } = openArchive(file, "workbook");
   if (format !== "xlsx") throw new OfficeError("wrong_file_type", "The workbook has to be an Excel file (.xlsx or .xlsm).");
-  const key = keyOf(name);
-  if (!key) throw refuse(`"${name}" can't be the name of a figure. Use letters or digits.`);
-  const target = cells === null ? null : parseCells(cells);
-  if (cells !== null && !target) throw refuse(`"${cells}" isn't a block of cells. Write it like Sales!B4 or 'Q1 sales'!A1:D9.`);
+  const { job, warnings } = withWorkbook(engine, bytes, (workbook) => ({ job: jobOf(workbook), warnings: calculateAndCompare(workbook) }));
+  let changed: Uint8Array;
+  try {
+    changed = runOperations(engine, bytes, operations, { job, by: "program" });
+  } catch (error) {
+    throw error instanceof OperationError ? new OfficeError("invalid_request", error.message) : error;
+  }
+  refuseLoss(bytes, changed);
+  const cells = compareWorkbooks(engine, bytes, changed, structuresOf(operations));
+  // Read again from the new file, so that the answer is what the file really has.
+  return withWorkbook(engine, changed, (workbook) => {
+    workbook.calculate();
+    const figures = readNamedFigures(workbook).map(describeFigure);
+    return {
+      file: changed,
+      answer: {
+        changed: cells.slice(0, MOST_CHANGES).map((change) => ({ cell: nameOf(change), before: change.before, after: change.after })),
+        ...(cells.length > MOST_CHANGES && { notListed: cells.length - MOST_CHANGES }),
+        figures,
+        ...(job ? describeReport(workbook, job, warnings) : { warnings }),
+      },
+    };
+  });
+}
+
+function refuseLoss(before: Uint8Array, after: Uint8Array): void {
+  const lost = findLoss(before, () => after);
+  // Excel refuses a file that says it can have macros in its name and not inside, or the other way round.
+  if (isMacroEnabled(before) && !isMacroEnabled(after) && !lost.includes("macros")) lost.push("macro format (.xlsm)");
+  if (lost.length) throw new OfficeError("invalid_request", `Saving this workbook here would lose its ${lost.join(", ")}, so it was left alone. Make the change in Excel.`);
+}
+
+const isMacroEnabled = (file: Uint8Array) => /macroEnabled/i.test(strFromU8(unzipSync(file, { filter: ({ name }) => name === "[Content_Types].xml" })["[Content_Types].xml"] ?? new Uint8Array()));
+
+const jobOf = (workbook: Workbook) => Object.values(COMPARISONS).find((job) => job.recognizes(workbook)) ?? null;
+
+function withWorkbook<T>(engine: Engine, bytes: Uint8Array, use: (workbook: Workbook) => T): T {
   const workbook = engine.Workbook.fromBytes(bytes);
   try {
-    if (target) {
-      workbook.calculate();
-      const reason = refuseName(workbook, key, target);
-      if (reason) throw refuse(reason);
-    } else if (!readNamedFigures(workbook).some((figure) => sameKey(figure.key, key))) throw refuse(`This workbook has no figure called ${name}.`);
+    return use(workbook);
   } finally {
     workbook.free();
-  }
-  // Read again from the new file, so that the answer is what the file really has.
-  const named = setName(bytes, key, target);
-  const written = engine.Workbook.fromBytes(named);
-  try {
-    written.calculate();
-    return { file: named, answer: { figures: readNamedFigures(written).map(describeFigure) } };
-  } finally {
-    written.free();
   }
 }
 
@@ -291,28 +306,4 @@ function describeTable(tables: Table[], name: string | undefined, firstRow: numb
   };
 }
 
-function setCells(workbook: Workbook, job: ComparisonJob, cells: { cell: string; value: string | number }[]): object[] {
-  return cells.map(({ cell, value }) => {
-    const at = parseCell(workbook, cell);
-    const sheet = workbook.getSheetByName(at.sheet);
-    const refuse = (message: string) => new OfficeError("invalid_request", `${cell} was not changed, nor was anything else: ${message}`);
-    const isLedger = isSource(job, at.sheet) && at.row > 0;
-    const isLimit = job.inputs.some((input) => input.kind !== "text" && input.sheet === at.sheet && input.row === at.row && input.col === at.col);
-    if (sheet.getFormulaAt(at.row, at.col) !== undefined) throw refuse("it has a formula. Change the cells that the formula uses.");
-    if (typeof value === "string" && value.startsWith("=")) throw refuse("formulas can't be written.");
-    const before = readValue(sheet, at.row, at.col);
-    if (typeof value === "string" && (typeof before === "number" || isLimit || (isLedger && at.col > 2))) throw refuse("it needs a number, without quotation marks.");
-    if (typeof value === "number" && isLimit && value < 0) throw refuse("it needs a number that is zero or more.");
-    if (isLedger && at.col === 2 && !ACCOUNT_TYPES.some((type) => type === value)) throw refuse(`the type is one of ${ACCOUNT_TYPES.join(", ")}.`);
-    setContent(at.sheet, at.row, at.col, value)(workbook);
-    return { cell: nameOf(at), before, after: value };
-  });
-}
-
 const isSource = (job: ComparisonJob, sheet: string) => sheet === "Actuals" || sheet === job.basis.name;
-
-function parseCell(workbook: Workbook, cell: string): CellRef {
-  const [, sheet = "", column = "", row = ""] = /^'?([^'!]+)'?!([A-Z]{1,3})([1-9]\d{0,6})$/i.exec(cell) ?? [];
-  if (!sheetNamed(workbook, sheet)) throw new OfficeError("invalid_request", `"${cell}" isn't a cell in this workbook. Write it like Variance!I3.`);
-  return { sheet, row: Number(row) - 1, col: columnIndex(column) };
-}

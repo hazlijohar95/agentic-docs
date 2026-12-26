@@ -1,5 +1,6 @@
 import type { XlsxCellStyleInput } from "@extend-ai/react-xlsx";
 import { initWasm } from "@extend-ai/react-xlsx/vanilla";
+import { type Axis, movePlace, reverse, type Structure } from "./structure.ts";
 
 export type Engine = Awaited<ReturnType<typeof initWasm>>;
 export type Workbook = InstanceType<Engine["Workbook"]>;
@@ -88,36 +89,41 @@ export function applyEdit(engine: Engine, bytes: Uint8Array, edit: Edit): Uint8A
   }
 }
 
-/** Runs an edit on a copy and lists every cell whose content would change. */
-export function previewEdit(engine: Engine, bytes: Uint8Array, edit: Edit): CellChange[] {
-  const before = engine.Workbook.fromBytes(bytes);
-  const after = engine.Workbook.fromBytes(bytes);
+/** Lists every cell that shows something else afterwards. Cells that only moved along with `moves` aren't listed. */
+export function compareWorkbooks(engine: Engine, old: Uint8Array, next: Uint8Array, moves: Structure[] = []): CellChange[] {
+  const before = engine.Workbook.fromBytes(old);
+  const after = engine.Workbook.fromBytes(next);
   try {
     before.calculate();
-    edit(after);
     after.calculate();
-    return after.sheetNames.flatMap((name) => compareSheets(name, sheetNamed(before, name), after.getSheetByName(name)));
+    return after.sheetNames.flatMap((name) => compareSheets(name, sheetNamed(before, name), after.getSheetByName(name), moves.filter(({ sheet }) => sheet === name)));
   } finally {
     before.free();
     after.free();
   }
 }
 
-function compareSheets(sheet: string, before: Worksheet | null, after: Worksheet): CellChange[] {
+function compareSheets(sheet: string, before: Worksheet | null, after: Worksheet, moves: Structure[]): CellChange[] {
   const changes: CellChange[] = [];
   const [rowsBefore, colsBefore] = extent(before);
   const [rowsAfter, colsAfter] = extent(after);
-  const rows = Math.max(rowsBefore, rowsAfter);
-  const cols = Math.max(colsBefore, colsAfter);
-  for (let row = 0; row < rows; row += 1) {
-    for (let col = 0; col < cols; col += 1) {
-      const old = before ? readValue(before, row, col) : null;
+  const added = (axis: Axis) => moves.reduce((sum, move) => sum + (move.axis === axis && move.kind === "insert" ? move.count : 0), 0);
+  const origins = (axis: Axis, length: number) => Array.from({ length }, (_, place) => originOf(moves, axis, place));
+  const rows = origins("row", Math.max(rowsBefore + added("row"), rowsAfter));
+  const cols = origins("col", Math.max(colsBefore + added("col"), colsAfter));
+  rows.forEach((oldRow, row) =>
+    cols.forEach((oldCol, col) => {
+      const old = before && oldRow !== null && oldCol !== null ? readValue(before, oldRow, oldCol) : null;
       const next = readValue(after, row, col);
       if (old !== next) changes.push({ sheet, row, col, before: old, after: next, shown: after.getFormattedValueAt(row, col) });
-    }
-  }
+    }),
+  );
   return changes;
 }
+
+/** Where a row or column was before the moves, or null when it is new. */
+const originOf = (moves: Structure[], axis: Axis, place: number): number | null =>
+  moves.reduceRight<number | null>((at, move) => (at === null || move.axis !== axis ? at : movePlace(reverse(move), at)), place);
 
 export interface Difference {
   sheet: string;

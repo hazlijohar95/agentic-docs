@@ -43,6 +43,12 @@ export const sameKey = (a: string, b: string) => a.toLowerCase() === b.toLowerCa
 export const addressOfCells = ({ sheet, start, end }: Cells) =>
   `${sheet}!${address(start.row, start.col)}${start.row === end.row && start.col === end.col ? "" : `:${address(end.row, end.col)}`}`;
 
+/** A sheet name as it is written in front of cells. */
+export const quoteSheet = (name: string) => (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name) ? name : `'${name.replaceAll("'", "''")}'`);
+
+/** The cells as a formula would refer to them. `parseCells` reads it back. */
+export const referenceTo = (cells: Cells) => `${quoteSheet(cells.sheet)}!${addressOfCells(cells).slice(cells.sheet.length + 1)}`;
+
 /** Reads `Sales!B4` or `'Q1 sales'!$A$1:$D$9`. */
 export function parseCells(text: string): Cells | null {
   const [, quoted, plain, fromCol, fromRow, toCol = fromCol, toRow = fromRow] =

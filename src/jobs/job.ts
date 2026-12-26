@@ -1,4 +1,4 @@
-import type { Edit, Workbook } from "../lib/workbook.ts";
+import type { CellContent, Edit, Workbook } from "../lib/workbook.ts";
 import type { Block } from "../office/document.ts";
 import type { Figures } from "../office/figures.ts";
 import type { Slide } from "../office/slides.ts";
@@ -98,6 +98,8 @@ export interface Job {
   /** The first rows and columns of a sheet that the job finds by their place, so none can be added or taken out there. */
   fixed: { sheet: string; rows: number; cols: number }[];
   inputs: InputField[];
+  /** Why a program can't write this in a cell the job reads, as the end of a sentence that starts with the cell, or null. */
+  refuseContent: (cell: CellRef, content: CellContent, before: CellContent) => string | null;
   checks: (workbook: Workbook) => Check[];
   /** Null until the workbook has what the report needs. */
   report: (workbook: Workbook) => Report | null;

@@ -2,15 +2,16 @@
 
 A workspace for finance work. You pick a job, budget vs actual or this year vs last year, and it opens as a real Excel workbook with a report, an inputs form and checks around it. From the report, or from cells you name in any other workbook, you can write a Word memo or make PowerPoint slides whose figures stay linked to the workbook. PDFs, scans and photos can be turned into rows, with every cell linked to the place it came from.
 
-This is a prototype: suggestions follow fixed rules, there are no accounts, and files are saved only in the browser you use.
+An assistant beside the sheet answers questions about it and proposes changes, which you see cell by cell before you apply them. It runs on the AI you choose: your own key for Claude, OpenAI, Gemini, OpenRouter and others, or a model on your own computer. Everything else works without AI.
+
+This is a prototype: there are no accounts, and files are saved only in the browser you use.
 
 ```bash
 pnpm install
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 pnpm dev         # http://127.0.0.1:5180
 ```
 
-`ANTHROPIC_API_KEY` can also go in `.env`. For a production build, run `pnpm build`, then `pnpm start`. `pnpm test` runs the tests. GitHub runs the build, the tests and the Docker setup for every pull request.
+No AI is needed to start. To use the assistant or read tables from documents, choose "Change model" in the Assistant panel and enter your own key, or set up one model for everyone as *Assistant* below explains. For a production build, run `pnpm build`, then `pnpm start`. `pnpm test` runs the tests. GitHub runs the build, the tests and the Docker setup for every pull request.
 
 ## Host it yourself
 
@@ -21,7 +22,7 @@ echo "AGENTIC_DOCS_API_KEY=$(openssl rand -hex 32)" >> .env
 docker compose up -d
 ```
 
-The app and the API are now on http://127.0.0.1:5180. The browser asks for a password, which is the access key; the user name can be anything. Reading tables from documents also needs `ANTHROPIC_API_KEY` in `.env`. The rest doesn't.
+The app and the API are now on http://127.0.0.1:5180. The browser asks for a password, which is the access key; the user name can be anything. People can use the assistant with their own AI key. To give everyone a model, add it to `.env` as *Assistant* below explains.
 
 Without Docker, use Node 24 or later and pnpm: `pnpm install && pnpm build && pnpm start`. It reads the same `.env`.
 
@@ -31,7 +32,7 @@ Without Docker, use Node 24 or later and pnpm: `pnpm install && pnpm build && pn
 
 ## API
 
-Three calls make a memo or slides from a workbook and keep them up to date. They need no AI key, and the server neither stores nor logs what is in the files.
+Three calls make a memo or slides from a workbook and keep them up to date, and one changes a workbook. They need no AI key, and the server neither stores nor logs what is in the files.
 
 The workbook needs figures. Either name cells in any Excel workbook, as *Figures from any workbook* below explains, or start a job in the app, run "Compare actuals with budget" and download it.
 
@@ -54,6 +55,13 @@ curl -sS --fail-with-body "$API/update" -H "Authorization: Bearer $KEY" \
   -F "workbook=@Budget vs actual.xlsx" -F file=@memo.docx -o updated.json &&
   jq -r .file.data updated.json | base64 -d > memo-updated.docx
 jq '{code, message, updated, kept, warnings}' updated.json
+
+# Change a workbook.
+curl -sS --fail-with-body "$API/change" -H "Authorization: Bearer $KEY" \
+  -F "workbook=@Budget vs actual.xlsx" \
+  -F 'operations=[{"do":"write","at":"Actuals!D2","rows":[[415000]]},{"do":"run_command","command":"compare"}]' -o changed.json &&
+  jq -r .file.data changed.json | base64 -d > "Budget vs actual (new).xlsx"
+jq '{code, message, changed, warnings}' changed.json
 ```
 
 | Call | Fields | Answer |
@@ -61,6 +69,7 @@ jq '{code, message, updated, kept, warnings}' updated.json
 | `POST /v1/create` | `workbook`, `format` (`docx` or `pptx`) | `file`, `linked`, `warnings` |
 | `POST /v1/compare` | `workbook`, `file` | `linked`, `differences`, `warnings` |
 | `POST /v1/update` | `workbook`, `file` | `file`, `linked`, `updated`, `kept`, `warnings` |
+| `POST /v1/change` | `workbook`, `operations` (a JSON list, see *Operations* below) | `file`, `changed`, `figures`, `warnings`, and the report if it is a job's workbook |
 
 `file` has a `name`, a `type` and the content as base64 in `data`. The answer is JSON so that the figures that were left alone, and any warning, always arrive with the file. `linked` is the number of linked figures in it. Each difference has a `key`, a `label`, the `old` and `new` value (text, or rows for a table or chart) and a `status`:
 
@@ -95,7 +104,7 @@ An error has a `code` and a `message`, and never a file:
 
 Limits: 20 MB for each file, 100 MB and 5,000 parts once unpacked, 30 seconds for each request, two at a time and eight waiting. `/v1` stays compatible: new fields can appear, and anything that would break a program gets a new version.
 
-The calls are one function without HTTP, `runOffice` in `server/office.ts`. `server/runner.ts` runs it in a thread of its own for each request, so that a hostile file can't stop the server.
+The calls are functions without HTTP, `runOffice` in `server/office.ts` and `runWorkbook` in `server/workbook.ts`. `server/runner.ts` runs them in a thread of its own for each request, so that a hostile file can't stop the server.
 
 ## Use it from Claude and other agents
 
@@ -131,8 +140,7 @@ Then ask, for example: "Compare actuals.csv with budget.xlsx in a new workbook a
 | `write_accounts` | Fills one of them with amounts that aren't in a spreadsheet |
 | `compare_accounts` | Builds the Variance sheet and answers with the report |
 | `read_report` | Reads the totals, marked variances, failed checks and warnings |
-| `set_cells` | Changes a comment, an input or an amount |
-| `name_figure` | Names cells in any Excel workbook, so that a memo and slides can show them. Changes nothing else in the file |
+| `change_workbook` | Changes any Excel workbook: cells, formulas, formats, rows, columns, sheets and named figures. See *Operations* below |
 | `create_document` | Makes a memo or slides |
 | `compare_document`, `update_document` | The same as in the API, on the file itself |
 
@@ -140,7 +148,7 @@ The agent passes file names and a layout, not the numbers: an import copies them
 
 - It reads and writes only in the folders you name, up to 20 MB for each file. You can name several.
 - Creating never overwrites a file. The other tools change a file in place, so an agent's app should ask you first. They refuse if it is read-only or open in Word, Excel or PowerPoint.
-- A workbook with content that saving here would lose, such as macros, is left alone. *Limits* below lists what that is.
+- A workbook with content that saving here would lose, such as macros, is left alone. *Limits* below lists what that is. Rows, columns and names can still be changed, because that is done in the file itself.
 - What the agent reads goes to its AI provider: the cells of a spreadsheet, the report, and the figures that differ.
 
 Code: `server/mcp.ts` has the tools, `server/workbook.ts` and `server/office.ts` do the work without MCP or HTTP, and `server/files.ts` handles the files.
@@ -151,12 +159,61 @@ The workbook is the only place figures are kept. Everything else reads it or pro
 
 | Part | Where | Role |
 | --- | --- | --- |
-| Edit | `src/lib/workbook.ts` | A plain function that changes a workbook. It can run on a copy for a preview, on the open workbook as one undo step, or in Node. |
-| Command | `src/jobs/job.ts` | An edit with a title and search words. Defining it once puts it in the suggestions and in the ⌘K box. |
+| Operation | `src/jobs/operations.ts` | One change to a workbook as plain data. Buttons, ⌘K, the assistant, agents and the API all send these. |
+| Command | `src/jobs/job.ts` | A change that belongs to a job, with a title and search words. Defining it once puts it in the suggestions, in the ⌘K box and within reach of the assistant. |
 | Job | `src/jobs/` | A starting workbook with its commands, inputs, checks, report, and what a memo and slides say about it. The screens are the same for every job. |
 | Figure | `src/office/figures.ts` | A text, table or chart from the workbook, under a key. Documents and slides are made from figures and refreshed from them. |
 
 To compare actuals with something else, copy `src/jobs/year-on-year.ts`. Another kind of job is a `Job` from `src/jobs/job.ts`, as `src/jobs/comparison.ts` makes one. List it in `src/jobs/index.ts`.
+
+### Operations
+
+`runOperations` takes the bytes of a workbook and a list of operations, and returns new bytes. It does all of them or none, in order. `previewOperations` says what they would do: each step in words, and every cell that will show something else. Cells that only moved don't count.
+
+| `do` | Fields |
+| --- | --- |
+| `write` | `at`: the top left cell, `Sales!B4`. `rows`: a block of numbers, text, formulas that start with `=`, or `null` to empty a cell. An apostrophe in front keeps text as it is |
+| `format` | `cells`, with `number_format`, `bold` or both |
+| `insert`, `delete` | `lines`: `Sales!5:7` or `Sales!C:D`. `like` says which neighbour new ones look like, `before` or `after` |
+| `name_figure` | `name` and `cells`, or `null` to remove the name |
+| `add_sheet` | `name` |
+| `run_command` | `command`: the id of a command of the workbook's job, such as `compare` |
+
+A formula that can't be calculated is refused, because Excel would call the file damaged. So is writing into a merged, protected or spilled cell. A program is held to more than a person, who sees what they overwrite: it can't replace a formula with a value, or put something in a job's sheet that the job can't read.
+
+### Assistant
+
+Ask in the Assistant panel or in the ⌘K box. The model gets an outline of the workbook, reads the cells it needs, and proposes operations. Nothing is written until you choose Apply, and each change is one undo step. Changing the workbook while a proposal is open withdraws it.
+
+"Change model" in the panel decides who answers. Reading tables from documents uses the same choice.
+
+| Choice | Where the request goes |
+| --- | --- |
+| This app's server | To the server, which asks the model it was set up with. It adds the instructions and tools itself, so it can't be used for other things |
+| Your own key or model | From your browser straight to the service: Anthropic, OpenAI, Google Gemini, OpenRouter, Mistral, Groq, DeepSeek, xAI, Together, or any other address that speaks OpenAI's Chat Completions |
+| A model on your computer | From your browser to Ollama or LM Studio, so nothing leaves the computer |
+
+Your own key never reaches this app's server. It is kept unencrypted in your browser until you choose the server again. If the app isn't on `localhost`, a program on your computer has to allow its address (CORS, `OLLAMA_ORIGINS` for Ollama). To use a Claude subscription instead of a key, add the MCP server above to Claude Code.
+
+The model has to support tools. To read a PDF or photo it has to accept files, and not every service does.
+
+To set up the server's own model, put this in `.env` and restart:
+
+```bash
+AI_BASE_URL=https://openrouter.ai/api/v1   # any address that speaks OpenAI's Chat Completions
+AI_MODEL=...                               # the name the service gives the model
+AI_API_KEY=...                             # leave it out if the service needs none
+```
+
+From Docker, a model on the same machine is at `http://host.docker.internal:11434/v1`. Without these settings the server uses Claude:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+With Claude, Opus 5.6 is the default. It needs an Anthropic organization that keeps data for 30 days, and if it declines a request, Anthropic answers with another Claude model.
+
+Code: `src/ai/model.ts` is what the app needs from a model, and `claude.ts` and `openai.ts` provide it. `assistant.ts` has the instructions, the tools and the loop, and `outline.ts` describes a workbook in words.
 
 ### Figures from any workbook
 
@@ -219,14 +276,14 @@ Its results are tested against answers read from Google Sheets, but it can still
 ## Tables from documents
 
 1. The browser reads the PDF's own text and positions with pdf.js.
-2. `POST /api/extract` sends the file to Claude, which returns tables. Each cell has a value, the page, and the text exactly as printed.
+2. The model you chose gets the file and returns tables. Each cell has a value, the page, and the text exactly as printed.
 3. The browser looks for that text on that page and compares it with the value. This check is ordinary code (`src/lib/locate.ts`, `compare.ts`, `review.ts`).
 4. After you review the columns, the table is written to the sheet as one undo step.
 
 | Status | Meaning |
 | --- | --- |
 | Matches the document | The text is printed on the page and the value agrees with it. The value could still be in the wrong row or column. |
-| To check | The text wasn't found, the value differs from it, or Claude was unsure. Shown in yellow. |
+| To check | The text wasn't found, the value differs from it, or the model was unsure. Shown in yellow. |
 | From an image | The page has no text layer, so code can't check it. The app shows the page but not the exact spot. |
 
 ## Marketing page
@@ -248,12 +305,13 @@ To read the waitlist, find the id with `pnpm exec cf d1 list` and run `pnpm exec
 - Files up to 20 MB, one extraction at a time. Very long tables can exceed one response; the app then reports an error instead of returning part of the table.
 - Saved files stay in one browser on one computer, and clearing its site data deletes them. Download what you need to keep.
 - The spreadsheet engine doesn't keep everything Excel can put in a workbook: macros, data connections, embedded objects, comment threads, and some pictures and drawings are lost. The app says so when you open such a file and works on a copy, but it can't tell for an old `.xls` file.
+- The assistant can't open or edit a memo or slides, and a conversation ends with a reload. How well another model reads documents or uses the tools depends on the model.
 - Undo history doesn't survive a reload. For documents and slides it also ends when you go to another page.
 - A Word or PowerPoint file opened from disk doesn't know its workbook, so you choose which one to compare it with.
 - The downloaded workbook has the values, without the documents, source links or yellow marks.
 - Moving or sorting cells breaks their source links, because links belong to a cell address. They do follow when rows or columns are added or deleted.
 - A new row in a table doesn't get the formulas of its calculated columns, and references through several sheets, such as `Jan:Mar!B5`, stay as they are when rows are added to one of them.
-- There is one access key and no accounts: everyone who has it can use everything, and every extraction spends API credit.
+- There is one access key and no accounts: everyone who has it can use everything, and every question and extraction that goes through the server spends its API credit.
 
 ## Built with
 

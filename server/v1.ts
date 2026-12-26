@@ -1,21 +1,25 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { timingSafeEqual } from "hono/utils/buffer";
+import { type Operation, OperationError, parseOperations } from "../src/jobs/operations.ts";
 import type { OutputFormat } from "../src/office/refresh.ts";
 import { comparedJson, MOST_FILE_BYTES, updatedJson } from "./answer.ts";
 import { OfficeError } from "./office-error.ts";
 import type { OfficeResult, OfficeTask } from "./office.ts";
 import type { Run } from "./runner.ts";
+import type { WorkbookResult, WorkbookTask } from "./workbook.ts";
 
 const FORM_OVERHEAD_BYTES = 64 * 1024;
 
-const TYPES: Record<OutputFormat, string> = {
+const TYPES: Record<OutputFormat | "xlsx" | "xlsm", string> = {
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xlsm: "application/vnd.ms-excel.sheet.macroEnabled.12",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
 
-/** The API for other programs: create, compare and update. Every answer is JSON, so warnings always come with the file. */
-export function createV1(key: string | null, run: Run<OfficeTask, OfficeResult>) {
+/** The API for other programs: create, compare, update and change. Every answer is JSON, so warnings always come with the file. */
+export function createV1(key: string | null, run: Run<OfficeTask, OfficeResult>, runWorkbook: Run<WorkbookTask, WorkbookResult>) {
   const v1 = new Hono();
 
   v1.use("*", async (c, next) => {
@@ -59,8 +63,15 @@ export function createV1(key: string | null, run: Run<OfficeTask, OfficeResult>)
     return c.json({ file: fileJson(result.file), ...updatedJson(result) });
   });
 
+  v1.post("/change", async (c) => {
+    const form = await readForm(c);
+    const { name, bytes } = await readFile(form, "workbook");
+    const { file, answer } = await runWorkbook({ action: "change", workbook: bytes, operations: readOperations(form.get("operations")) });
+    return c.json({ file: file && { name, type: /\.xlsm$/i.test(name) ? TYPES.xlsm : TYPES.xlsx, data: Buffer.from(file).toString("base64") }, ...answer });
+  });
+
   v1.all("*", () => {
-    throw new OfficeError("not_found", "The API has POST /v1/create, /v1/compare and /v1/update.");
+    throw new OfficeError("not_found", "The API has POST /v1/create, /v1/compare, /v1/update and /v1/change.");
   });
 
   v1.onError((error, c) => {
@@ -89,6 +100,14 @@ async function readFile(form: FormData, field: string): Promise<{ name: string; 
   if (!(file instanceof File) || !file.size) throw new OfficeError("invalid_request", `Send a file in the field \`${field}\`.`);
   if (file.size > MOST_FILE_BYTES) throw new OfficeError("too_large", `The ${field} is larger than 20 MB.`);
   return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
+}
+
+function readOperations(field: FormDataEntryValue | null): Operation[] {
+  try {
+    return parseOperations(JSON.parse(typeof field === "string" ? field : ""));
+  } catch (error) {
+    throw new OfficeError("invalid_request", error instanceof OperationError ? error.message : "Send the changes as a JSON list in the field `operations`.");
+  }
 }
 
 async function readPair(c: Context, action: "compare" | "update"): Promise<OfficeTask> {
