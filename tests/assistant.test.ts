@@ -299,5 +299,5 @@ test("a key is kept only here, never sent over an open connection, and forgotten
   expect(other("api.openai.com")).toContain("full base URL");
   expect(other("javascript:alert(1)")).toContain("full base URL");
   expect(refuseSettings({ ...own, apiKey: "" })).toContain("API key");
-  expect([recipient({ use: "server" }, "api.mistral.ai"), recipient({ use: "server" }, null), recipient(own, null), recipient({ use: "other", url: "https://api.example.com/v1", model: "m", apiKey: "" }, "Anthropic")]).toEqual(["api.mistral.ai, through this app's server", "this app's server", "Anthropic", "api.example.com"]);
+  expect([recipient({ use: "server" }, "api.mistral.ai"), recipient({ use: "server" }, undefined), recipient({ use: "server" }, null), recipient(own, null), recipient({ use: "other", url: "https://api.example.com/v1", model: "m", apiKey: "" }, "Anthropic")]).toEqual(["api.mistral.ai, through this app's server", "this app's server", null, "Anthropic", "api.example.com"]);
 });

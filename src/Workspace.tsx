@@ -93,8 +93,8 @@ interface Props {
   /** Documents dropped on the page. */
   incoming: File[];
   visible: boolean;
-  /** Who the app's server asks for people without a model of their own, or null while that isn't known. */
-  serverModel: string | null;
+  /** Who the app's server asks for people without a model of their own. Null when it has no model, undefined while that isn't known. */
+  serverModel: string | null | undefined;
   /** Whether the account has every change. */
   inAccount: boolean;
   onOpenFile: () => void;
@@ -145,6 +145,7 @@ export function Workspace({
   const answer = useRef<((outcome: Outcome) => void) | null>(null);
   const [settings, setSettings] = useState(loadSettings);
   const sentTo = recipient(settings, serverModel);
+  const [choosingModel, setChoosingModel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState<CellRef | null>(firstSheet ? { sheet: firstSheet, row: 0, col: 0 } : null);
   const [documents, setDocuments] = useState(initialDocuments);
@@ -772,6 +773,9 @@ export function Workspace({
             assistant={assistant}
             settings={settings}
             recipient={sentTo}
+            hasServerModel={serverModel !== null}
+            choosing={choosingModel}
+            onChoosing={setChoosingModel}
             onSettings={(next) => {
               stopAssistant();
               if (!saveSettings(next)) setError("This browser doesn't keep the choice of model, so it is only used until you close the page.");
@@ -817,6 +821,10 @@ export function Workspace({
             highlight={shownPage?.highlight ?? null}
             extracting={extracting}
             recipient={sentTo}
+            onChooseModel={() => {
+              setPanel("assistant");
+              setChoosingModel(true);
+            }}
             onOpen={(files) => void openDocuments(files)}
             onActivate={(document) => setShownPage({ documentId: document.id, page: 1, highlight: null })}
             onPage={(page) => setShownPage((current) => current && { ...current, page })}
@@ -830,7 +838,10 @@ export function Workspace({
           askBlocked={assistant.isRunning ? "The assistant is still working on your last question." : null}
           onAsk={(question) => {
             setPanel("assistant");
-            assistant.ask(question);
+            if (sentTo) return assistant.ask(question);
+            // It waits there until there is a model to ask.
+            assistant.setQuestion(question);
+            setChoosingModel(true);
           }}
           onClose={() => setAsking(false)}
         />

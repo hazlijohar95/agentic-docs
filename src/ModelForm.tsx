@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { listModels } from "./ai/openai.ts";
-import { type ModelSettings, refuseAddress, refuseKey, refuseSettings, SERVER, SERVICES } from "./ai/settings.ts";
+import { isThisComputer, type ModelSettings, refuseAddress, refuseKey, refuseSettings, SERVER, SERVICES } from "./ai/settings.ts";
 
 interface Props {
   settings: ModelSettings;
+  /** Without one, everyone brings their own. */
+  hasServerModel: boolean;
   onSave: (settings: ModelSettings) => void;
   onClose: () => void;
 }
@@ -27,8 +29,9 @@ function draftOf(settings: ModelSettings): [service: string, draft: Draft] {
   return [SERVICES[0].title, { url: SERVICES[0].url, model: "", apiKey: "" }];
 }
 
-export function ModelForm({ settings, onSave, onClose }: Props) {
-  const [isOwn, setOwn] = useState(settings.use !== "server");
+export function ModelForm({ settings, hasServerModel, onSave, onClose }: Props) {
+  const [wantsOwn, setOwn] = useState(settings.use !== "server");
+  const isOwn = wantsOwn || !hasServerModel;
   const [service, setService] = useState(() => draftOf(settings)[0]);
   // Each service has its own draft, so that a key never goes to another one by accident.
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries([draftOf(settings)]));
@@ -76,23 +79,25 @@ export function ModelForm({ settings, onSave, onClose }: Props) {
     >
       <h2>Model</h2>
       <p>The assistant and table extraction use this. Everything else works without AI.</p>
-      <fieldset className="choices">
-        <legend className="sr-only">Who answers</legend>
-        <label className="choice">
-          <input type="radio" name="use" checked={!isOwn} onChange={() => setOwn(false)} />
-          <span>
-            <strong>This app's server</strong>
-            <span className="muted">The model that whoever runs the server chose and pays for.</span>
-          </span>
-        </label>
-        <label className="choice">
-          <input type="radio" name="use" checked={isOwn} onChange={() => setOwn(true)} />
-          <span>
-            <strong>Your own key or model</strong>
-            <span className="muted">Your browser asks the service directly, or a model on your computer.</span>
-          </span>
-        </label>
-      </fieldset>
+      {hasServerModel && (
+        <fieldset className="choices">
+          <legend className="sr-only">Who answers</legend>
+          <label className="choice">
+            <input type="radio" name="use" checked={!isOwn} onChange={() => setOwn(false)} />
+            <span>
+              <strong>This app's server</strong>
+              <span className="muted">The model that whoever runs the server chose and pays for.</span>
+            </span>
+          </label>
+          <label className="choice">
+            <input type="radio" name="use" checked={isOwn} onChange={() => setOwn(true)} />
+            <span>
+              <strong>Your own key or model</strong>
+              <span className="muted">Your browser asks the service directly, or a model on your computer.</span>
+            </span>
+          </label>
+        </fieldset>
+      )}
       {isOwn && (
         <>
           <label className="field">
@@ -110,10 +115,16 @@ export function ModelForm({ settings, onSave, onClose }: Props) {
               <span className="muted">Any service that speaks OpenAI's Chat Completions.</span>
             </label>
           )}
+          {isThisComputer(url) && !isThisComputer(location.href) && (
+            <p className="muted">
+              If your browser asks whether this site may reach your computer, allow it. The program also has to accept requests from {location.origin}
+              {service.startsWith("Ollama") && `: start it with OLLAMA_ORIGINS=${location.origin}`}.
+            </p>
+          )}
           <label className="field">
             <span>{url.startsWith("http://") || service === OTHER ? "API key, if it needs one" : "API key"}</span>
             <input type="password" value={apiKey} {...NOT_A_LOGIN} onChange={(event) => change({ apiKey: event.target.value })} />
-            <span className="muted">Kept unencrypted in this browser and sent only to {service === OTHER ? "that address" : service}. Choose this app's server to forget it.</span>
+            <span className="muted">Kept unencrypted in this browser and sent only to {service === OTHER ? "that address" : service}. {hasServerModel && " Choose this app's server to forget it."}</span>
           </label>
           <label className="field">
             <span>Model</span>
@@ -147,6 +158,11 @@ export function ModelForm({ settings, onSave, onClose }: Props) {
         <button type="submit" className="button button-primary">
           Save
         </button>
+        {!hasServerModel && settings.use !== "server" && (
+          <button type="button" className="button" onClick={() => onSave(SERVER)}>
+            {settings.apiKey ? "Forget this key" : "Forget this model"}
+          </button>
+        )}
         <button type="button" className="button" onClick={onClose}>
           Cancel
         </button>

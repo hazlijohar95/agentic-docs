@@ -15,15 +15,16 @@ interface Props {
   page: number;
   highlight: ReviewCell | null;
   extracting: Extracting | null;
-  /** Who gets the file when it is extracted. */
-  recipient: string;
+  /** Who gets the file when it is extracted, or null when a model has to be chosen first. */
+  recipient: string | null;
+  onChooseModel: () => void;
   onOpen: (files: File[]) => void;
   onActivate: (document: SourceDocument) => void;
   onPage: (page: number) => void;
   onExtract: (instructions: string) => void;
 }
 
-export function DocumentPane({ documents, active, page, highlight, extracting, recipient, onOpen, onActivate, onPage, onExtract }: Props) {
+export function DocumentPane({ documents, active, page, highlight, extracting, recipient, onChooseModel, onOpen, onActivate, onPage, onExtract }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const [instructions, setInstructions] = useState("");
   const choose = () => picker.current?.click();
@@ -101,13 +102,24 @@ export function DocumentPane({ documents, active, page, highlight, extracting, r
                   placeholder="Optional: only the line items, with the invoice number"
                   onChange={(event) => setInstructions(event.target.value)}
                 />
-                <button type="submit" className="button button-primary">
+                <button type="submit" className="button button-primary" disabled={!recipient}>
                   Extract tables
                 </button>
               </>
             )}
           </form>
-          <p className="fine-print">Extracting sends this file to {recipient}.</p>
+          <p className="fine-print">
+            {recipient ? (
+              `Extracting sends this file to ${recipient}.`
+            ) : (
+              <>
+                Extracting uses AI, with your own key or a model on your computer.{" "}
+                <button type="button" className="link" onClick={onChooseModel}>
+                  Choose a model
+                </button>
+              </>
+            )}
+          </p>
         </>
       )}
     </section>

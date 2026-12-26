@@ -4,7 +4,7 @@ A workspace for finance work. You pick a job, budget vs actual or this year vs l
 
 An assistant beside the sheet answers questions about it and proposes changes, which you see cell by cell before you apply them. It runs on the AI you choose: your own key for Claude, OpenAI, Gemini, OpenRouter and others, or a model on your own computer. Everything else works without AI.
 
-This is a prototype. Files are saved in the browser you use, and in your account too if the server has accounts and you sign in.
+This is a prototype. Try it at https://app.flightworkly.com, or run it yourself. Files are saved in the browser you use, and in your account too if the server has accounts and you sign in.
 
 ```bash
 pnpm install
@@ -60,6 +60,16 @@ docker compose up -d
 | `TRUST_PROXY=1` | Set it when a reverse proxy adds `X-Forwarded-For`, or all visitors together share the limits on codes for signing in. Leave it out without a proxy, because visitors could then make addresses up |
 
 Files are stored as they are, not encrypted, so whoever runs the server or its database can read them. An account holds up to 1 GB, and one file with its documents up to 64 MB.
+
+### Without a server
+
+The app also works as plain files, without accounts, the API or a model for everyone. Files stay in the browser, and people bring their own AI key or a model on their computer. `web/` puts it on Cloudflare that way. Set your own account and domain in `web/cloudflare.config.ts`, then:
+
+```bash
+pnpm run deploy
+```
+
+On another host, run `pnpm build`, copy what is in `web/public` into `dist`, and serve that folder over HTTPS. `api/server` in it tells the app that there is no server, and `_headers` has the security headers, which hosts other than Cloudflare may want in another form.
 
 ## API
 
@@ -224,7 +234,7 @@ Ask in the Assistant panel or in the ⌘K box. The model gets an outline of the 
 | Your own key or model | From your browser straight to the service: Anthropic, OpenAI, Google Gemini, OpenRouter, Mistral, Groq, DeepSeek, xAI, Together, or any other address that speaks OpenAI's Chat Completions |
 | A model on your computer | From your browser to Ollama or LM Studio, so nothing leaves the computer |
 
-Your own key never reaches this app's server. It is kept unencrypted in your browser until you choose the server again. If the app isn't on `localhost`, a program on your computer has to allow its address (CORS, `OLLAMA_ORIGINS` for Ollama). To use a Claude subscription instead of a key, add the MCP server above to Claude Code.
+Your own key never reaches this app's server. It is kept unencrypted in your browser until you choose the server again, or "Forget this key" where the app has no server. If the app isn't on `localhost`, a program on your computer has to allow its address (CORS, `OLLAMA_ORIGINS` for Ollama), and Chrome asks once whether the site may reach your computer. To use a Claude subscription instead of a key, add the MCP server above to Claude Code.
 
 The model has to support tools. To read a PDF or photo it has to accept files, and not every service does.
 

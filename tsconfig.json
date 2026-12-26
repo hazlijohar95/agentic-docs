@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["shared", "server", "src", "tests", "vite.config.ts"]
+  "include": ["shared", "server", "src", "tests", "web/cloudflare.config.ts", "vite.config.ts"]
 }

@@ -1,10 +1,13 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ServerInfo } from "../shared/account.ts";
 import type { Extraction } from "../shared/extraction.ts";
 import { createApp } from "../server/app.ts";
 import { readModel } from "../server/model.ts";
 import { claude } from "../src/ai/claude.ts";
 import { extract } from "../src/ai/extract.ts";
 import { type AskModel, ModelError, type Reply } from "../src/ai/model.ts";
+import { recipient } from "../src/ai/settings.ts";
 
 const EXTRACTION: Extraction = {
   tables: [
@@ -147,4 +150,10 @@ test.each([
 ])("never returns a table when Claude stops with %s", async (stopReason, message) => {
   stubClaude([JSON.stringify(EXTRACTION)], stopReason);
   await expect(extract(claude(), request)).rejects.toThrow(message);
+});
+
+test("the app without a server says so in a form the app reads", () => {
+  const info = ServerInfo.parse(JSON.parse(readFileSync("web/public/api/server", "utf8")));
+  expect(info).toEqual({ recipient: null, accounts: false, user: null });
+  expect(recipient({ use: "server" }, info.recipient)).toBeNull();
 });
