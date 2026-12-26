@@ -1,17 +1,18 @@
 import { initWasm, useXlsxViewerController, XlsxViewer, type XlsxViewerProps } from "@extend-ai/react-xlsx";
-import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useCallback, useEffect, useImperativeHandle, useMemo, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { type Action, AskBox } from "./AskBox.tsx";
 import { AssistantPanel, type Proposal } from "./AssistantPanel.tsx";
 import { DocumentPane, type Extracting } from "./DocumentPane.tsx";
 import { FiguresPanel } from "./FiguresPanel.tsx";
 import type { CellRef, Command, Job, Publication } from "./jobs/job.ts";
-import { PublishError, publishOpen, refuseName } from "./jobs/publish.ts";
+import { PublishError, publishOpen, refuseName, refuseStructure } from "./jobs/publish.ts";
 import { extractTables } from "./lib/api.ts";
 import { openDocument, type SourceDocument } from "./lib/document.ts";
 import type { OutputKind } from "./lib/kinds.ts";
 import { type Cells, labelOf, type NamedFigure, readCells, readNamedFigures, suggestLabel } from "./lib/named-figures.ts";
 import { type ReviewCell, type ReviewColumn, type ReviewTable, reviewTable } from "./lib/review.ts";
-import { cellKey, countOverwritten, fitColumns, holdsInserted, insertTable, parseCellKey, type SourcedCells, toA1 } from "./lib/sheet.ts";
+import { cellKey, countOverwritten, fitColumns, holdsInserted, insertTable, moveSources, parseCellKey, type SourcedCells, toA1 } from "./lib/sheet.ts";
+import type { Axis, Structure } from "./lib/structure.ts";
 import { address, applyEdit, type Difference, type Edit, previewEdit, readValue, setContent, sheetNamed } from "./lib/workbook.ts";
 import type { Figure, Figures } from "./office/figures.ts";
 import type { OpenWorkbook } from "./outputs/OutputScreen.tsx";
@@ -52,6 +53,14 @@ const VIEWS: { id: View; title: string; detail: string; words: string[] }[] = [
   { id: "inputs", title: "Inputs", detail: "Change the assumptions in a form.", words: ["assumptions", "settings", "limits", "threshold", "currency", "period"] },
   { id: "checks", title: "Checks", detail: "See what still needs attention.", words: ["errors", "review", "checklist", "validate", "problems"] },
 ];
+
+/** Rows or columns that were added or deleted, under the id of their undo step, with the sources that went with them. */
+interface Restructured {
+  turn: string;
+  change: Structure;
+  gone: SourcedCells;
+  isUndone: boolean;
+}
 
 interface Review {
   documentId: string;
@@ -127,6 +136,8 @@ export function Workspace({
   const [extracting, setExtracting] = useState<Extracting | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [sourcedCells, setSourcedCells] = useState(initialSourcedCells);
+  const sheetArea = useRef<HTMLDivElement>(null);
+  const [restructured, setRestructured] = useState<Restructured[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const controller = useXlsxViewerController({ file, fileName });
@@ -311,6 +322,65 @@ export function Workspace({
       await onInsert(key, figure, id);
     });
 
+  const restructure = (change: Structure) =>
+    attempt(async () => {
+      const reason = refuseStructure(job, change);
+      if (reason) throw new Error(reason);
+      const [engine, { changeStructure }] = await Promise.all([initWasm(), import("./office/structure.ts")]);
+      const turn = crypto.randomUUID();
+      // The menu took the keys from the grid. Without them ⌘Z would do nothing.
+      sheetArea.current?.querySelector<HTMLElement>('[role="grid"]')?.focus({ preventScroll: true });
+      await controller.transformWorkbook((bytes, activeSheetName) => ({ bytes: changeStructure(engine, bytes, change), activeSheetName }), turn);
+      const moved = moveSources(sourcedCells, change);
+      if (sourcedCells.size) setSourcedCells(moved);
+      const kept = new Set(moved.values());
+      setRestructured((current) => [...current, { turn, change, gone: new Map([...sourcedCells].filter(([, sourced]) => !kept.has(sourced))), isUndone: false }]);
+      setTarget({ sheet: change.sheet, row: 0, col: 0, ...(activeCell ?? {}), [change.axis]: change.at });
+    });
+
+  // Undo and redo can also come from the grid itself. The sources of the cells have to go back and forth with them.
+  const { undoTurnId, redoTurnId } = controller;
+  useEffect(() => {
+    const step = restructured.find(({ turn, isUndone }) => turn === (isUndone ? undoTurnId : redoTurnId));
+    if (!step) return;
+    const { change, gone, isUndone } = step;
+    setRestructured((current) => current.map((item) => (item === step ? { ...item, isUndone: !isUndone } : item)));
+    setSourcedCells((current) => {
+      if (!current.size && !gone.size) return current;
+      return isUndone ? moveSources(current, change) : new Map([...moveSources(current, { ...change, kind: change.kind === "insert" ? "delete" : "insert" }), ...gone]);
+    });
+  }, [restructured, undoTurnId, redoTurnId]);
+
+  /** What can be done with the rows or columns of the selection. */
+  const structureActions = (axis: Axis, { sheet, start, end }: Cells): { id: string; label: string; change: Structure }[] => {
+    const [at, last] = [start[axis], end[axis]];
+    const count = last - at + 1;
+    const [one, before, after] = axis === "row" ? ["row", "above", "below"] : ["column", "left", "right"];
+    const what = count === 1 ? one : `${count} ${one}s`;
+    const insert = { sheet, axis, kind: "insert", count } as const;
+    return [
+      { id: `insert-${one}-before`, label: `Insert ${what} ${before}`, change: { ...insert, at, like: at } },
+      { id: `insert-${one}-after`, label: `Insert ${what} ${after}`, change: { ...insert, at: last + 1, like: last } },
+      { id: `delete-${one}`, label: `Delete ${what}`, change: { sheet, axis, kind: "delete", at, count } },
+    ];
+  };
+
+  /** Whole rows are selected across every column on the screen, and that says nothing about columns. */
+  const isAcross = (axis: Axis, { start, end }: Cells) => start[axis] === 0 && end[axis] > 0 && end[axis] > ((axis === "row" ? activeSheet?.maxUsedRow : activeSheet?.maxUsedCol) ?? 0);
+  const cellActions = (cells: Cells) => (["row", "col"] as const).map((axis) => (isAcross(axis, cells) ? [] : structureActions(axis, cells)));
+
+  const menuActions: NonNullable<XlsxViewerProps["getContextMenuActions"]> = ({ kind, sheetName: sheet, selection: { start, end } }) => {
+    if (kind !== "cell" && kind !== "row" && kind !== "column") return [];
+    const cells: Cells = {
+      sheet,
+      start: { row: Math.min(start.row, end.row), col: Math.min(start.col, end.col) },
+      end: { row: Math.max(start.row, end.row), col: Math.max(start.col, end.col) },
+    };
+    // A heading is only about its own rows or columns. A cell has both, so its menu leaves out "below" and "right".
+    const actions = kind === "cell" ? cellActions(cells).flatMap(([before, , remove]) => (before && remove ? [before, remove] : [])) : structureActions(kind === "row" ? "row" : "col", cells);
+    return actions.map(({ id, label, change }) => ({ id, label, disabled: busy || !!refuseStructure(job, change), run: () => void restructure(change) }));
+  };
+
   const activeDocument = documents.find((document) => document.id === shownPage?.documentId) ?? null;
   const selectedKey = activeSheet && activeCell ? cellKey(activeSheet.name, activeCell) : null;
   const selected = selectedKey ? (sourcedCells.get(selectedKey) ?? null) : null;
@@ -450,6 +520,14 @@ export function Workspace({
       blocked: null,
       run: () => setPanel("documents"),
     },
+    ...(selectedCells ? cellActions(selectedCells).flat() : []).map(({ id, label, change }) => ({
+      id,
+      title: label,
+      detail: change.kind === "insert" ? "Formulas and linked figures follow their cells." : "Formulas and linked figures follow the cells that are left.",
+      words: ["add", "new", "remove", "row", "rows", "column", "columns", "line", "structure"],
+      blocked: refuseStructure(job, change),
+      run: () => { setView("sheet"); void restructure(change); },
+    })),
     { id: "add-sheet", title: "Add a sheet", detail: "Adds an empty sheet to this workbook.", words: ["new", "tab"], blocked: null, run: () => { setView("sheet"); controller.addSheet(); } },
     { id: "open", title: "Open a file", detail: "A workbook, a Word document or slides.", words: ["workbook", "import", "excel", "xlsx", "docx", "pptx", "upload"], blocked: null, run: onOpenFile },
     { id: "download", title: "Download as Excel", detail: "Gives you an .xlsx file with the formulas.", words: ["export", "save", "xlsx"], blocked: controller.canExport ? null : "The workbook is still loading.", run: () => void controller.exportXlsx() },
@@ -569,8 +647,8 @@ export function Workspace({
                 onNext={selectNextCheck}
               />
             )}
-            <div className="sheet" onKeyDownCapture={moveAfterEnter}>
-              <XlsxViewer controller={controller} height="100%" rounded={false} showDefaultToolbar={false} selectionColor="#1018eb" getCellStyle={getCellStyle} />
+            <div className="sheet" ref={sheetArea} onKeyDownCapture={moveAfterEnter}>
+              <XlsxViewer controller={controller} height="100%" rounded={false} showDefaultToolbar={false} selectionColor="#1018eb" getCellStyle={getCellStyle} getContextMenuActions={menuActions} />
             </div>
             <div className="sheet-tabs">
               <div className="tabs">

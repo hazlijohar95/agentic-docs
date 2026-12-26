@@ -1,5 +1,6 @@
 import type { XlsxCellAddress, XlsxCellEdit, XlsxViewerController } from "@extend-ai/react-xlsx";
 import { toExcelDate, toNumber } from "./compare.ts";
+import { movePlace, type Structure } from "./structure.ts";
 import type { ReviewCell, ReviewColumn, ReviewTable } from "./review.ts";
 
 /** Where an inserted cell came from. `stored` tells whether the cell still holds what was inserted. */
@@ -12,6 +13,18 @@ export interface SourcedCell {
 }
 
 export type SourcedCells = ReadonlyMap<string, SourcedCell>;
+
+/** Lets sources follow their cells when rows or columns are added or taken out. */
+export function moveSources(cells: SourcedCells, change: Structure): SourcedCells {
+  return new Map(
+    [...cells].flatMap(([key, sourced]): [string, SourcedCell][] => {
+      const { sheetName, cell } = parseCellKey(key);
+      if (sheetName !== change.sheet) return [[key, sourced]];
+      const place = movePlace(change, cell[change.axis]);
+      return place === null ? [] : [[cellKey(sheetName, { ...cell, [change.axis]: place }), sourced]];
+    }),
+  );
+}
 
 type Worksheet = NonNullable<ReturnType<XlsxViewerController["getActiveWorksheet"]>>;
 
