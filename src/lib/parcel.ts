@@ -40,20 +40,34 @@ function describe(saved: SavedFile): z.input<typeof About> {
   return { ...shared, kind, sheet, documents: documents.map(({ id, name, blob }) => ({ id, name, type: blob.type })), sourcedCells, differences, lost };
 }
 
+/** Why one file can't be synced. The others still can. */
+export class FileRefused extends Error {}
+
+const damaged = (cause?: unknown) => new FileRefused("The copy in your account is damaged.", { cause });
+
 export async function unpack(id: string, bytes: Uint8Array): Promise<SavedFile> {
-  const entries = await new Promise<Record<string, Uint8Array>>((resolve, reject) => unzip(bytes, (error, files) => (error ? reject(error) : resolve(files))));
+  const entries = await new Promise<Record<string, Uint8Array>>((resolve, reject) => unzip(bytes, (error, files) => (error ? reject(damaged(error)) : resolve(files))));
   const entry = (name: string, type: string) => {
     const content = entries[name];
-    if (!content) throw new Error("The file in your account isn't complete.");
+    if (!content) throw damaged();
     return new Blob([new Uint8Array(content)], { type });
   };
-  const parsed = About.safeParse(JSON.parse(strFromU8(entries["about.json"] ?? strToU8("null"))));
-  if (!parsed.success) throw new Error("A newer version of this app saved the file. Reload the page to update.");
+  const parsed = About.safeParse(readAbout(entries["about.json"]));
+  if (!parsed.success) throw new FileRefused("A newer version of this app saved the file. Reload the page to update.");
   const { format: _, type, ...about } = parsed.data;
   const file = entry("file", type);
   if (about.kind !== "workbook") return { ...about, id, file } satisfies SavedOutput;
   const documents = about.documents.map(({ id, name, type }, index) => ({ id, name, blob: entry(`documents/${index}`, type) }));
   return { ...about, id, file, documents } satisfies SavedWorkbook;
+}
+
+function readAbout(entry: Uint8Array | undefined): unknown {
+  if (!entry) throw damaged();
+  try {
+    return JSON.parse(strFromU8(entry));
+  } catch (error) {
+    throw damaged(error);
+  }
 }
 
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());

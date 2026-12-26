@@ -21,6 +21,8 @@ export interface CellChange {
   after: CellContent;
   /** The new value as the sheet will show it. */
   shown: string;
+  /** The cell goes with its row or column. Its place is then the one it had before. */
+  removed?: true;
 }
 
 const letters = (col: number): string => (col < 26 ? "" : letters(Math.floor(col / 26) - 1)) + String.fromCharCode(65 + (col % 26));
@@ -89,7 +91,7 @@ export function applyEdit(engine: Engine, bytes: Uint8Array, edit: Edit): Uint8A
   }
 }
 
-/** Lists every cell that shows something else afterwards. Cells that only moved along with `moves` aren't listed. */
+/** Lists every cell that shows something else afterwards or is gone. Cells that only moved along with `moves` aren't listed. */
 export function compareWorkbooks(engine: Engine, old: Uint8Array, next: Uint8Array, moves: Structure[] = []): CellChange[] {
   const before = engine.Workbook.fromBytes(old);
   const after = engine.Workbook.fromBytes(next);
@@ -104,7 +106,7 @@ export function compareWorkbooks(engine: Engine, old: Uint8Array, next: Uint8Arr
 }
 
 function compareSheets(sheet: string, before: Worksheet | null, after: Worksheet, moves: Structure[]): CellChange[] {
-  const changes: CellChange[] = [];
+  const changes = before ? removedCells(sheet, before, moves) : [];
   const [rowsBefore, colsBefore] = extent(before);
   const [rowsAfter, colsAfter] = extent(after);
   const added = (axis: Axis) => moves.reduce((sum, move) => sum + (move.axis === axis && move.kind === "insert" ? move.count : 0), 0);
@@ -119,6 +121,21 @@ function compareSheets(sheet: string, before: Worksheet | null, after: Worksheet
     }),
   );
   return changes;
+}
+
+/** The cells with content that go with their row or column. */
+function removedCells(sheet: string, before: Worksheet, moves: Structure[]): CellChange[] {
+  if (!moves.some(({ kind }) => kind === "delete")) return [];
+  const [rows, cols] = extent(before);
+  const isGone = (axis: Axis, length: number) =>
+    Array.from({ length }, (_, place) => moves.reduce<number | null>((at, move) => (at === null || move.axis !== axis ? at : movePlace(move, at)), place) === null);
+  const [goneRows, goneCols] = [isGone("row", rows), isGone("col", cols)];
+  return goneRows.flatMap((isRowGone, row) =>
+    goneCols.flatMap((isColGone, col): CellChange[] => {
+      const value = isRowGone || isColGone ? readValue(before, row, col) : null;
+      return value === null ? [] : [{ sheet, row, col, before: value, after: null, shown: "", removed: true }];
+    }),
+  );
 }
 
 /** Where a row or column was before the moves, or null when it is new. */

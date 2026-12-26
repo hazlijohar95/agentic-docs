@@ -51,13 +51,13 @@ docker compose up -d
 
 | Setting | |
 | --- | --- |
-| `DATABASE_URL` | Any Postgres. The server makes its tables itself. Back this database up: it has the accounts and their files |
+| `DATABASE_URL` | Any Postgres. The server makes its tables itself. Back this database up: it has the accounts and their files. After you put a backup back, browsers send what it lacks. Where both have a version of a file, both are kept |
 | `APP_URL` | Where people open the app. Use HTTPS, or sessions can be read on the way |
 | `AUTH_SECRET` | At least 32 characters. Changing it signs everyone out |
 | `SMTP_URL`, `MAIL_FROM` | Any mail server. If `APP_URL` is on `localhost` you can leave them out, and the codes are written to the server log |
 | `ALLOWED_EMAILS` | Who can have an account, such as `@example.com, someone@else.com`. Everyone if you leave it out |
 | `AI_DAILY_LIMIT` | Requests to the server's AI for each account and day, 200 if you leave it out. One question can take several |
-| `TRUST_PROXY=1` | Set it when a reverse proxy adds `X-Forwarded-For`, or all visitors together share the limit of 30 codes an hour. Leave it out without a proxy, because visitors could then make addresses up |
+| `TRUST_PROXY=1` | Set it when a reverse proxy adds `X-Forwarded-For`, or all visitors together share the limits on codes for signing in. Leave it out without a proxy, because visitors could then make addresses up |
 
 Files are stored as they are, not encrypted, so whoever runs the server or its database can read them. An account holds up to 1 GB, and one file with its documents up to 64 MB.
 
@@ -102,7 +102,7 @@ jq '{code, message, changed, warnings}' changed.json
 | `POST /v1/update` | `workbook`, `file` | `file`, `linked`, `updated`, `kept`, `warnings` |
 | `POST /v1/change` | `workbook`, `operations` (a JSON list, see *Operations* below) | `file`, `changed`, `figures`, `warnings`, and the report if it is a job's workbook |
 
-`file` has a `name`, a `type` and the content as base64 in `data`. The answer is JSON so that the figures that were left alone, and any warning, always arrive with the file. `linked` is the number of linked figures in it. Each difference has a `key`, a `label`, the `old` and `new` value (text, or rows for a table or chart) and a `status`:
+`file` has a `name`, a `type` and the content as base64 in `data`. The answer is JSON so that the figures that were left alone, and any warning, always arrive with the file. `linked` is the number of linked figures in it. In `changed`, a cell with `removed` went with its row or column, and is named by its old place. Each difference has a `key`, a `label`, the `old` and `new` value (text, or rows for a table or chart) and a `status`:
 
 | Status | Meaning | On update |
 | --- | --- | --- |
@@ -305,7 +305,8 @@ For someone who is signed in, the browser is still where the work happens, so it
 - When two devices changed the same file, the first one to sync keeps its place and the other stays beside it as "(other version)".
 - An open file is never replaced. The app says that there is a newer version, and you choose when to open it.
 - An edit wins from a deletion on another device.
-- Signing out takes the account's files out of the browser. A file that couldn't be sent stays, and is never sent to another person's account.
+- Signing out takes the account's files out of the browser, and closes them in other tabs. A file that couldn't be sent stays, and is never sent to another person's account.
+- A file that can't be read or sent is named on the home page, and the others still sync.
 
 The server stores each file as one package it doesn't look into, with a version number. Code: `src/lib/parcel.ts` makes the package, and `server/accounts.ts` and `server/account-routes.ts` keep it. Signing in uses [Better Auth](https://github.com/better-auth/better-auth) (MIT), called from four routes of the app instead of exposing its own.
 

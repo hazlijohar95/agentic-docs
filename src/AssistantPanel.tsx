@@ -191,12 +191,12 @@ function ProposalView({ proposal, busy, onApply, onCancel }: { proposal: Proposa
           </p>
           <ul className="changes">
             {rows.slice(0, SHOWN_ROWS).map((cells) => (
-              <li key={`${cells[0]!.sheet} ${cells[0]!.row}`}>
+              <li key={`${cells[0]!.sheet} ${cells[0]!.row} ${cells[0]!.removed}`}>
                 <span className="change-row">{cells[0]!.row + 1}</span>
                 <span className="change-cells">
-                  {cells.map(({ col, before, shown }) => (
+                  {cells.map(({ col, before, shown, removed }) => (
                     <span key={col}>
-                      {before !== null && <del>{before}</del>} {shown || <em>empty</em>}
+                      {before !== null && <del>{before}</del>} {shown || <em>{removed ? "deleted" : "empty"}</em>}
                     </span>
                   ))}
                 </span>
@@ -223,7 +223,7 @@ function ProposalView({ proposal, busy, onApply, onCancel }: { proposal: Proposa
 function groupByRow(changes: CellChange[]): CellChange[][] {
   const rows = new Map<string, CellChange[]>();
   for (const change of changes) {
-    const key = `${change.sheet}\n${change.row}`;
+    const key = `${change.sheet}\n${change.row}\n${change.removed}`;
     const row = rows.get(key);
     if (row) row.push(change);
     else rows.set(key, [change]);

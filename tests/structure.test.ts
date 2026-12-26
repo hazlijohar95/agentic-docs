@@ -116,6 +116,16 @@ test("cells, shared formulas, other sheets and results move together", () => {
   expect(text(parts, "xl/workbook.xml")).toContain('fullCalcOnLoad="1"');
 });
 
+test("results the engine can't work out stay as Excel saved them", () => {
+  const file = workbook({
+    data: `<row r="1"><c r="A1"><f>[1]Data!A1</f><v>77</v></c><c r="B1"><f>A1*2</f><v>154</v></c><c r="C1"><f>_xlfn.NOTKNOWN(1)</f><v>5</v></c><c r="D1"><f>A3+A4</f><v>3</v></c></row><row r="2"><c r="A2"><f>A1+A3</f><v>78</v></c></row><row r="3"><c r="A3"><v>1</v></c></row><row r="4"><c r="A4"><v>2</v></c></row>`,
+  });
+  const results = (bytes: Uint8Array) => [...sheetXml(bytes).matchAll(/<c r="(\w+)"[^>]*><f>[^<]*<\/f><v>([^<]*)<\/v>/g)].map(([, cell, value]) => `${cell} ${value}`);
+  expect(results(changeStructure(engine, file, rows("insert", 2)))).toEqual(["A1 77", "B1 154", "C1 5", "D1 3", "A3 78"]);
+  // What the change itself breaks is an error, also in a formula with something the engine doesn't know.
+  expect(results(changeStructure(engine, file, rows("delete", 3)))).toEqual(["A1 77", "B1 154", "C1 5", "D1 #REF!", "A2 #REF!"]);
+});
+
 test("adding rows and taking them out again gives the same workbook", () => {
   const file = workbook({
     data: `<row r="1"><c r="A1"><v>5</v></c><c r="B1"><f>A1+A4</f><v>12</v></c></row><row r="4"><c r="A4"><v>7</v></c><c r="C4"><f>SUM($A$1:A4)</f><v>12</v></c></row>`,

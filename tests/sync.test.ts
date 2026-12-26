@@ -2,11 +2,13 @@ import "fake-indexeddb/auto";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { IDBFactory } from "fake-indexeddb";
+import { strToU8, zipSync } from "fflate";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { ServerInfo } from "../shared/account.ts";
 import { type Accounts, type AccountSettings, createAccounts, readAccounts } from "../server/accounts.ts";
 import { createApp } from "../server/app.ts";
 import type { SavedOutput, SavedWorkbook } from "../src/lib/saved.ts";
+import type { Remote } from "../src/lib/sync.ts";
 
 const URL_BASE = "http://localhost";
 const codes = new Map<string, string>();
@@ -64,6 +66,7 @@ async function openBrowser(app = newApp()) {
     vi.stubGlobal("fetch", request);
     return work();
   };
+  const userId = async () => (await info()).user?.id ?? null;
   const info = async () => ServerInfo.parse(await (await request("/api/server")).json());
   return {
     request,
@@ -75,9 +78,13 @@ async function openBrowser(app = newApp()) {
         await account.askForCode(email);
         await account.signIn(email, codes.get(email.toLowerCase())!);
       }),
-    account: <T>(work: (api: typeof account) => Promise<T>) => use(() => work(account)),
+    account: <T>(work: (api: Omit<typeof account, "accountFiles"> & { accountFiles: Remote }) => Promise<T>) =>
+      use(async () => work({ ...account, accountFiles: account.accountFiles((isOnline && (await userId())) || "") })),
+    remove: (id: string) => use(async () => saved.deleteFile(id, await userId())),
+    /** What a tab does that still believes in someone who left. */
+    syncAs: (user: string) => use(() => sync.syncFiles(account.accountFiles(user), user, () => false)),
     files: <T>(work: (api: typeof saved) => Promise<T>) => use(() => work(saved)),
-    sync: (open: string[] = []) => use(async () => sync.syncFiles(account.accountFiles, (await info()).user!.id, (id) => open.includes(id))),
+    sync: (open: string[] = []) => use(async () => sync.syncFiles(account.accountFiles((await userId())!), (await userId())!, (id) => open.includes(id))),
     names: () => use(async () => (await saved.listFiles()).map(({ fileName }) => fileName).sort()),
   };
 }
@@ -89,7 +96,7 @@ const id = () => crypto.randomUUID();
 const memo = (id: string, fileName: string): Omit<SavedOutput, "savedAt"> => ({ kind: "document", id, fileName, file: new Blob([fileName], { type: "text/x" }), source: "w" });
 const save = (browser: Browser, id: string, fileName: string) =>
   browser.files(async ({ listFiles, saveFile }) => saveFile(memo(id, fileName), (await listFiles()).find((file) => file.id === id)?.savedAt ?? null));
-const CLEAN = { newer: [], refused: [], foreign: 0, isComplete: true };
+const CLEAN = { newer: [], refused: [], foreign: 0, isSent: true, isComplete: true };
 
 async function openTwo() {
   const email = newEmail();
@@ -182,7 +189,7 @@ test("changes and deletions go both ways", async () => {
   await laptop.sync();
   await phone.sync();
   await save(phone, a, "a2");
-  await phone.files(({ deleteFile }) => deleteFile(b));
+  await phone.remove(b);
   expect(await phone.sync()).toEqual(CLEAN);
   expect(await laptop.sync()).toEqual(CLEAN);
   expect(await laptop.names()).toEqual(["a2"]);
@@ -213,10 +220,10 @@ test("an edit wins from a deletion on another device", async () => {
   await save(laptop, b, "b1");
   await laptop.sync();
   await phone.sync();
-  await laptop.files(({ deleteFile }) => deleteFile(a));
+  await laptop.remove(a);
   await save(laptop, b, "b2");
   await save(phone, a, "a2");
-  await phone.files(({ deleteFile }) => deleteFile(b));
+  await phone.remove(b);
   await laptop.sync();
   await phone.sync();
   await laptop.sync();
@@ -231,7 +238,7 @@ test("an open file is never replaced under someone's hands", async () => {
   await laptop.sync();
   await phone.sync();
   await save(laptop, a, "a2");
-  await laptop.files(({ deleteFile }) => deleteFile(b));
+  await laptop.remove(b);
   await laptop.sync();
   expect(await phone.sync([a, b])).toEqual({ ...CLEAN, newer: [a], isComplete: false });
   expect(await phone.names()).toEqual(["a1", "b1"]);
@@ -336,4 +343,108 @@ test("half-filled settings stop the server", async () => {
   await expect(readAccounts(env)).rejects.toThrow("SMTP_URL");
   await expect(readAccounts({ ...env, SMTP_URL: "smtp://127.0.0.1:1" })).rejects.toThrow("MAIL_FROM");
   await expect(readAccounts({ ...env, AI_DAILY_LIMIT: "many" })).rejects.toThrow("AI_DAILY_LIMIT");
+});
+
+test("deleting a file while signed out leaves the one in the account", async () => {
+  const { laptop, phone } = await openTwo();
+  const a = id();
+  await save(laptop, a, "budget");
+  await laptop.sync();
+  const cookies = new Map(laptop.cookies);
+  laptop.cookies.clear();
+  await laptop.remove(a);
+  expect(await laptop.names()).toEqual([]);
+  for (const [name, value] of cookies) laptop.cookies.set(name, value);
+  expect(await laptop.sync()).toEqual(CLEAN);
+  await phone.sync();
+  expect([await laptop.names(), await phone.names()]).toEqual([["budget"], ["budget"]]);
+});
+
+test("a tab left open after signing out can't give a file to the next person", async () => {
+  const browser = await openBrowser();
+  const email = newEmail();
+  await browser.signIn(email);
+  const first = (await browser.info()).user!.id;
+  const a = id();
+  const { savedAt } = await save(browser, a, "payroll");
+  await browser.sync();
+  await browser.account(({ signOut }) => signOut());
+  await browser.files(({ clearAccount }) => clearAccount(first));
+  expect(await browser.names()).toEqual([]);
+  // The other tab still has it on the screen.
+  await browser.files(({ saveFile }) => saveFile(memo(a, "payroll, edited"), savedAt));
+  await browser.signIn(newEmail());
+  expect(await browser.sync()).toEqual({ ...CLEAN, foreign: 1 });
+  await expect(browser.syncAs(first)).rejects.toThrow("signed out");
+  expect(await browser.account(({ accountFiles }) => accountFiles.list())).toEqual([]);
+  // Whoever it belongs to finds both versions.
+  await browser.account(({ signOut }) => signOut());
+  await browser.signIn(email);
+  expect(await browser.sync()).toEqual(CLEAN);
+  expect(await browser.names()).toEqual(["payroll", "payroll, edited (other version)"]);
+});
+
+test("nothing is lost when the server's database is put back from a backup", async () => {
+  const { laptop } = await openTwo();
+  const [a, b] = [id(), id()];
+  await save(laptop, a, "a, yesterday");
+  await laptop.sync();
+  const backup = (await database.query<{ version: number; content: Uint8Array }>("select version, content from files where id = $1", [a])).rows[0]!;
+  await save(laptop, a, "a, today");
+  await save(laptop, b, "b, today");
+  await laptop.sync();
+  await database.query("update files set version = $2, content = $3 where id = $1", [a, backup.version, backup.content]);
+  await database.query("delete from files where id = $1", [b]);
+  // An open file waits, and it must not count as safe.
+  expect(await laptop.sync([a])).toEqual({ ...CLEAN, newer: [a], isSent: false, isComplete: false });
+  expect(await laptop.sync()).toEqual(CLEAN);
+  expect(await laptop.names()).toEqual(["a, today (other version)", "a, yesterday", "b, today"]);
+  expect(await laptop.account(({ accountFiles }) => accountFiles.list())).toHaveLength(3);
+});
+
+test("a sign-out can tell whether every change is in the account", async () => {
+  const { laptop, phone } = await openTwo();
+  const a = id();
+  await save(laptop, a, "a1");
+  await laptop.sync();
+  await phone.sync();
+  await save(laptop, a, "a2");
+  await laptop.sync();
+  // Only looked at here, so nothing of it can be lost.
+  expect(await phone.sync([a])).toMatchObject({ newer: [a], isSent: true, isComplete: false });
+  await save(phone, a, "a3");
+  expect(await phone.sync([a])).toMatchObject({ newer: [a], isSent: false, isComplete: false });
+});
+
+test("a file that can't be read doesn't stop the others", async () => {
+  const { laptop, phone } = await openTwo();
+  const newer = zipSync({ "about.json": strToU8('{"format":99}') });
+  const [damaged, future, broken] = [id(), id(), id()];
+  await laptop.account(async ({ accountFiles }) => {
+    await accountFiles.save(damaged, 0, new Uint8Array([1, 2, 3]));
+    await accountFiles.save(future, 0, new Uint8Array(newer));
+    await accountFiles.save(broken, 0, new Uint8Array(zipSync({ "about.json": strToU8("{") })));
+  });
+  await save(laptop, id(), "fine");
+  await laptop.sync();
+  const { refused, ...rest } = await phone.sync();
+  expect(rest).toEqual({ newer: [], foreign: 0, isSent: true, isComplete: false });
+  expect(new Map(refused.map(({ id, message }) => [id, message]))).toEqual(new Map([[damaged, expect.stringContaining("damaged")], [future, expect.stringContaining("newer version of this app")], [broken, expect.stringContaining("damaged")]]));
+  expect(await phone.names()).toEqual(["fine"]);
+});
+
+test("nobody can use up someone else's codes", async () => {
+  const app = newApp({ isBehindProxy: true } as Partial<AccountSettings>);
+  const from = (visitor: string, path: string, body: object) =>
+    app.request(`${URL_BASE}/api/account/${path}`, { method: "POST", body: JSON.stringify(body), headers: { Origin: URL_BASE, "Content-Type": "application/json", "X-Forwarded-For": visitor } });
+  const email = newEmail();
+  const asked = [];
+  for (let time = 0; time < 7; time += 1) asked.push((await from("6.6.6.6", "code", { email })).status);
+  expect(asked).toEqual([200, 200, 200, 200, 200, 200, 429]);
+  expect((await from("1.1.1.1", "code", { email })).status).toBe(200);
+  // Wrong tries end the code of the person it was sent to, so they are few as well.
+  const tried = [];
+  for (let time = 0; time < 21; time += 1) tried.push((await from("6.6.6.6", "session", { email: "x@example.com", code: "12345678" })).status);
+  expect([tried[19], tried[20]]).toEqual([401, 429]);
+  expect((await from("1.1.1.1", "session", { email, code: codes.get(email) })).status).toBe(200);
 });

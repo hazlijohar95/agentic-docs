@@ -317,9 +317,9 @@ export function Workspace({
       const settle = answer.current;
       answer.current = null;
       setProposal(null);
-      const [first] = changes;
+      const first = changes.find(({ removed }) => !removed);
       try {
-        await operate(operations, by, first?.sheet);
+        await operate(operations, by, (first ?? changes[0])?.sheet);
       } catch (cause) {
         settle?.({ text: `Not applied. ${cause instanceof Error ? cause.message : ""}`, ends: true });
         throw cause;

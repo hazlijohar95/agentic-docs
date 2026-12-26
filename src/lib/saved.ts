@@ -147,8 +147,17 @@ export async function listFiles(): Promise<SavedFile[]> {
   return stored.map(withKind).sort((a, b) => b.savedAt - a.savedAt);
 }
 
-export async function deleteFile(id: string): Promise<void> {
-  await transact("readwrite", (store) => result(store.delete(id)));
+/** Whose account a file belongs to, or null when it is in none. */
+export const accountOf = async (id: string): Promise<string | null> =>
+  (await transact("readonly", (_, marks) => result<SyncMark | undefined>(marks.get(id))))?.user ?? null;
+
+/** Deletes a file here. It goes from the account of `user` too, but never from the account of someone who isn't signed in. */
+export async function deleteFile(id: string, user: string | null): Promise<void> {
+  await transact("readwrite", async (store, marks) => {
+    const mark = await result<SyncMark | undefined>(marks.get(id));
+    // A mark without its file tells the next sync about the deletion.
+    await Promise.all([result(store.delete(id)), mark && mark.user !== user && result(marks.delete(id))]);
+  });
   announce("app");
 }
 
@@ -189,21 +198,23 @@ export async function replaceFile(id: string, expected: number | null, next: Sav
 }
 
 /**
- * Takes the files of an account out of this browser. Those the account doesn't have in full stay, marked as belonging to
- * it, so that they never go to the account of the next person.
+ * Takes the files of an account out of this browser. Those the account doesn't have in full stay. Every one keeps a mark
+ * that says whose it is, also when it is gone: another tab can still have it open and save it again, and it must never
+ * go to the account of the next person.
  */
 export async function clearAccount(user: string): Promise<void> {
   await transact("readwrite", async (store, marks) => {
     const [files, known] = await Promise.all([result<SavedFile[]>(store.getAll()), result<SyncMark[]>(marks.getAll())]);
     const byId = new Map(known.map((mark) => [mark.id, mark]));
+    const own = (id: string) => result(marks.put({ id, user, version: 0, savedAt: null } satisfies SyncMark));
     await Promise.all([
       ...files.map(async ({ id, savedAt }): Promise<unknown> => {
         const mark = byId.get(id);
-        if (!mark) return result(marks.put({ id, user, version: 0, savedAt: null } satisfies SyncMark));
-        return mark.user === user && mark.savedAt === savedAt ? Promise.all([result(store.delete(id)), result(marks.delete(id))]) : undefined;
+        if (!mark) return own(id);
+        return mark.user === user && mark.savedAt === savedAt ? Promise.all([result(store.delete(id)), own(id)]) : undefined;
       }),
-      // Without its file a mark is a deletion the account hasn't heard of. Nobody will tell it any more.
-      ...known.filter((mark) => mark.user === user && !files.some(({ id }) => id === mark.id)).map(({ id }) => result(marks.delete(id))),
+      // Without its file a mark is a deletion the account hasn't heard of. This makes it one that never happened.
+      ...known.filter((mark) => mark.user === user && !files.some(({ id }) => id === mark.id)).map(({ id }) => own(id)),
     ]);
   });
   announce("sync");

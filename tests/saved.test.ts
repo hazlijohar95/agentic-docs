@@ -26,7 +26,7 @@ test("a tab that is behind keeps its version beside the newer one", async () => 
 
 test("a deleted workbook is gone from the list and can't be opened", async () => {
   await saveFile(workbook("c", "deleted"), null);
-  await deleteFile("c");
+  await deleteFile("c", null);
   expect((await listFiles()).some(({ id }) => id === "c")).toBe(false);
   await expect(loadWorkbook("c")).rejects.toThrow("isn't saved in this browser");
 });

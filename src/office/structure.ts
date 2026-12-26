@@ -1,5 +1,5 @@
 import { fillFormula, followCells, followName, followRule, mapReferences, type RuleStart } from "../lib/formula.ts";
-import { cuts, LIMIT, movePlace, moveSpan, type Structure } from "../lib/structure.ts";
+import { cuts, LIMIT, movePlace, moveSpan, reverse, type Structure } from "../lib/structure.ts";
 import { address, type Engine, type Workbook, type Worksheet } from "../lib/workbook.ts";
 import { type Element, escape, insertXml, pack, type Parts, readRelationships, readXml, removeNode, removeRelationship, unpack, writeXml } from "./package.ts";
 import { cellAt, dropAttributes, type FileCell, type FileValue, joinSheet, readAttribute, readFileValue, readFormula, type SheetData, splitSheet, writeFileValue, writeFormula } from "./sheet-data.ts";
@@ -37,7 +37,7 @@ export function changeStructure(engine: Engine, bytes: Uint8Array, change: Struc
   }
   for (const { part } of sheets) followDrawings(context, part, part === own.part);
   followBook(context, book, root);
-  return calculate(engine, parts, sheets);
+  return calculate(engine, parts, sheets, bytes, change);
 }
 
 interface Context {
@@ -634,20 +634,42 @@ function followBook({ parts, change }: Context, book: string, root: Element): vo
 
 // ---- Results ----
 
-/** Calculates the changed file and writes the results that are different, so that no program shows an old total. */
-function calculate(engine: Engine, parts: Parts, sheets: { name: string; part: string }[]): Uint8Array {
+/** What the engine makes of a cell without the change, by its place after it. Undefined for a cell that is new. */
+type ResultBefore = (sheet: string, row: number, col: number) => FileValue | undefined;
+
+/**
+ * Calculates the changed file and writes the results that the change made different, so that no program shows an old
+ * total. The others stay as they were saved, because the engine can't work out everything Excel can: a link to another
+ * workbook or a function it doesn't know would become an error.
+ */
+function calculate(engine: Engine, parts: Parts, sheets: { name: string; part: string }[], original: Uint8Array, change: Structure): Uint8Array {
   const file = pack(parts);
   const workbook = engine.Workbook.fromBytes(file);
+  let old: Workbook | undefined;
+  const before: ResultBefore = (name, row, col) => {
+    const place = (axis: Structure["axis"], at: number) => (name === change.sheet && axis === change.axis ? movePlace(reverse(change), at) : at);
+    const [oldRow, oldCol] = [place("row", row), place("col", col)];
+    if (oldRow === null || oldCol === null) return undefined;
+    // Most changes leave every result as it is, and then this isn't needed.
+    if (!old) {
+      old = engine.Workbook.fromBytes(original);
+      old.calculate();
+    }
+    return readResult(old.getSheetByName(name), oldRow, oldCol);
+  };
   try {
     workbook.calculate();
-    const written = sheets.map(({ name, part }) => writeResults(parts, part, workbook, name));
+    const written = sheets.map(({ name, part }) => writeResults(parts, part, workbook, name, before));
     return written.includes(true) ? pack(parts) : file;
   } finally {
     workbook.free();
+    old?.free();
   }
 }
 
-function writeResults(parts: Parts, part: string, workbook: Workbook, name: string): boolean {
+const isSame = (a: FileValue, b: FileValue) => a?.type === b?.type && (a?.text === b?.text || (a?.type === "n" && Number(a.text) === Number(b?.text)));
+
+function writeResults(parts: Parts, part: string, workbook: Workbook, name: string, before: ResultBefore): boolean {
   const xml = new TextDecoder().decode(parts[part]);
   if (!/<(?:[\w.-]+:)?f[\s/>]/.test(xml) || !workbook.sheetNames.includes(name)) return false;
   const sheet = workbook.getSheetByName(name);
@@ -655,7 +677,12 @@ function writeResults(parts: Parts, part: string, workbook: Workbook, name: stri
   let changed = false;
   const update = (cell: FileCell, row: number) => {
     const [old, next] = [readFileValue(cell), readResult(sheet, row, cell.col)];
-    if (old?.type === next?.type && (old?.text === next?.text || (old?.type === "n" && Number(old.text) === Number(next?.text)))) return;
+    if (isSame(old, next)) return;
+    // A formula that lost a cell is wrong now, whatever the engine made of it before.
+    if (old && !readFormula(cell)?.text.includes("#REF!")) {
+      const was = before(name, row, cell.col);
+      if (was !== undefined && isSame(was, next)) return;
+    }
     writeFileValue(cell, data.prefix, next);
     changed = true;
   };

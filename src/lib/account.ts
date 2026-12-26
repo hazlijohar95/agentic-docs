@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_SYNC_BYTES, RemoteFile, ServerInfo } from "../../shared/account.ts";
-import { FileRefused, type Remote } from "./sync.ts";
+import { FileRefused } from "./parcel.ts";
+import type { Remote } from "./sync.ts";
 
 /** The session has ended, here or on another device. */
 export class SignedOutError extends Error {}
@@ -23,15 +24,16 @@ export const signIn = async (email: string, code: string): Promise<void> => void
 export const signOut = async (): Promise<void> => void (await send("/account/session", { method: "DELETE" }));
 export const deleteAccount = async (): Promise<void> => void (await send("/account", { method: "DELETE" }));
 
-export const accountFiles: Remote = {
-  list: async () => z.array(RemoteFile).parse(await (await send("/files")).json()),
+/** The files of `user`. When someone else has signed in by now, in another tab, the server refuses instead of mixing them up. */
+export const accountFiles = (user: string): Remote => ({
+  list: async () => z.array(RemoteFile).parse(await (await send("/files", { headers: { "X-Account": user } })).json()),
   load: async (id) => {
-    const response = await send(`/files/${id}`);
+    const response = await send(`/files/${id}`, { headers: { "X-Account": user } });
     return { version: Number(response.headers.get("X-Version")), bytes: new Uint8Array(await response.arrayBuffer()) };
   },
   save: async (id, base, bytes) => {
     if (bytes && bytes.length > MAX_SYNC_BYTES) throw new FileRefused("It is too large for your account.");
-    const response = await send(`/files/${id}`, { method: bytes ? "PUT" : "DELETE", body: bytes, headers: { "Content-Type": "application/octet-stream", "X-Version": String(base) } });
+    const response = await send(`/files/${id}`, { method: bytes ? "PUT" : "DELETE", body: bytes, headers: { "Content-Type": "application/octet-stream", "X-Version": String(base), "X-Account": user } });
     return response.status === 409 ? null : z.object({ version: z.number() }).parse(await response.json()).version;
   },
-};
+});

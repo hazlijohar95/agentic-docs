@@ -1,5 +1,5 @@
 import type { RemoteFile } from "../../shared/account.ts";
-import { pack, unpack } from "./parcel.ts";
+import { FileRefused, pack, unpack } from "./parcel.ts";
 import { loadSavedAt, putMark, readSyncState, removeMark, replaceFile, type SavedFile, type SyncMark } from "./saved.ts";
 
 /** The files in an account. */
@@ -10,9 +10,6 @@ export interface Remote {
   save: (id: string, base: number, bytes: Uint8Array<ArrayBuffer> | null) => Promise<number | null>;
 }
 
-/** Why one file can't be synced. The others still can. */
-export class FileRefused extends Error {}
-
 export interface SyncResult {
   /** Files that are open here and have a newer version in the account. */
   newer: string[];
@@ -20,7 +17,9 @@ export interface SyncResult {
   refused: { id: string; message: string }[];
   /** How many files here belong to another account. */
   foreign: number;
-  /** Whether the account now has everything. */
+  /** Whether the account has every change that was made here. There can still be newer ones in it. */
+  isSent: boolean;
+  /** Whether both now have the same. */
   isComplete: boolean;
 }
 
@@ -41,22 +40,26 @@ export async function syncFiles(remote: Remote, user: string, isOpen: (id: strin
 async function syncOnce(remote: Remote, user: string, isOpen: (id: string) => boolean): Promise<SyncResult & { again: boolean }> {
   const { files, marks } = await readSyncState();
   const there = new Map((await remote.list()).map((file) => [file.id, file]));
-  const result = { newer: [] as string[], refused: [] as SyncResult["refused"], foreign: 0, isComplete: true, again: false };
+  const result = { newer: [] as string[], refused: [] as SyncResult["refused"], foreign: 0, isSent: true, isComplete: true, again: false };
   for (const id of new Set([...files.keys(), ...marks.keys(), ...there.keys()])) {
     const mark = marks.get(id);
     if (mark && mark.user !== user) {
       if (files.has(id)) result.foreign += 1;
       continue;
     }
+    const one: One = { id, user, savedAt: files.get(id) ?? null, mark, there: there.get(id), isOpen: isOpen(id) };
     try {
-      const outcome = await syncOne(remote, { id, user, savedAt: files.get(id) ?? null, mark, there: there.get(id), isOpen: isOpen(id) });
+      const outcome = await syncOne(remote, one);
+      if (outcome === "same") continue;
       if (outcome === "newer") result.newer.push(id);
-      if (outcome === "again") result.again = true;
-      if (outcome !== "same") result.isComplete = false;
+      else result.again = true;
+      result.isComplete = false;
+      if (outcome === "again" || isUnsent(one)) result.isSent = false;
     } catch (cause) {
       if (!(cause instanceof FileRefused)) throw cause;
       result.refused.push({ id, message: cause.message });
       result.isComplete = false;
+      if (isUnsent(one)) result.isSent = false;
     }
   }
   return result;
@@ -71,9 +74,16 @@ interface One {
   isOpen: boolean;
 }
 
+/**
+ * Whether the file has something that the account doesn't. It does as well when the account has an older version than
+ * this browser knows, or none, because the server's database was put back from a backup.
+ */
+const isUnsent = ({ savedAt, mark, there }: One) => savedAt !== null && (savedAt !== mark?.savedAt || (there?.version ?? 0) < mark.version);
+
 /** `again` when something changed in the meantime, so the next sync has to look once more. */
-async function syncOne(remote: Remote, { id, user, savedAt, mark, there, isOpen }: One): Promise<"same" | "newer" | "again"> {
-  const changedHere = savedAt !== null && savedAt !== mark?.savedAt;
+async function syncOne(remote: Remote, one: One): Promise<"same" | "newer" | "again"> {
+  const { id, user, savedAt, mark, there, isOpen } = one;
+  const changedHere = isUnsent(one);
   const changedThere = !!there && there.version !== (mark?.version ?? 0);
 
   const receive = async (copy?: SavedFile) => {
@@ -104,7 +114,7 @@ async function syncOne(remote: Remote, { id, user, savedAt, mark, there, isOpen 
     if (isOpen) return "same";
     return (await replaceFile(id, savedAt, null, null)) ? "same" : "again";
   }
-  if (!changedThere) return changedHere ? send(mark?.version ?? 0) : "same";
+  if (!changedThere) return changedHere ? send(there?.version ?? 0) : "same";
   if (isOpen) return "newer";
   if (!changedHere) return receive();
 

@@ -61,6 +61,6 @@ const written = (value: CellContent) => (value === null ? "empty" : JSON.stringi
 
 export function describeChanges(changes: CellChange[]): string {
   if (!changes.length) return "Applied. No cell shows something else.";
-  const lines = changes.slice(0, MOST_CHANGES).map(({ sheet, row, col, before, after }) => `${sheet}!${address(row, col)}: ${written(before)} became ${written(after)}`);
+  const lines = changes.slice(0, MOST_CHANGES).map(({ sheet, row, col, before, after, removed }) => `${sheet}!${address(row, col)}: ${written(before)} ${removed ? "was deleted with its row or column" : `became ${written(after)}`}`);
   return ["Applied. These cells changed:", ...lines, ...(changes.length > MOST_CHANGES ? [`and ${changes.length - MOST_CHANGES} more`] : [])].join("\n");
 }

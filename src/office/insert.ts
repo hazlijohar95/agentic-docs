@@ -79,12 +79,14 @@ const textOf = (paragraph: Element) => all(paragraph, W, "r").map(runTextOf).joi
 /** Writes a linked figure at a place in a paragraph, over the words selected there. Returns where its text ends. */
 function writeAt(root: Element, paragraph: Element, place: Place, key: string, content: string): number {
   let [start, end] = [place.before.length, place.before.length + place.selected.length];
-  for (const { marks } of bookmarks(paragraph)) {
-    const [from, to] = [textBefore(paragraph, marks[0]!, partText), textBefore(paragraph, marks.at(-1)!, partText)];
-    if (from >= start && to <= end && end > start) marks.forEach(removeNode);
+  const figures = bookmarks(paragraph).map(({ marks }) => ({ marks, from: textBefore(paragraph, marks[0]!, partText), to: textBefore(paragraph, marks.at(-1)!, partText) }));
+  const isCovered = ({ from, to }: { from: number; to: number }) => from >= start && to <= end && end > start;
+  for (const figure of figures) {
     // Part of a figure can't be replaced, and one figure can't be inside another.
-    else if (from < end && to > start) start = end = to;
+    if (!isCovered(figure) && figure.from < end && figure.to > start) start = end = figure.to;
   }
+  // Only now is it certain what gets replaced.
+  for (const figure of figures) if (isCovered(figure)) figure.marks.forEach(removeNode);
   const text = textOf(paragraph);
   const [before, after] = [text.slice(0, start), text.slice(end)];
   splitAt(paragraph, start);

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { initWasm } from "@extend-ai/react-xlsx/vanilla";
 import { beforeAll, expect, test } from "vitest";
 import { z } from "zod";
+import { describeChanges } from "../src/ai/outline.ts";
 import { budgetVsActual } from "../src/jobs/budget-vs-actual.ts";
 import { Operation, OperationError, parseOperations, previewOperations, runOperations, structuresOf, toOperation } from "../src/jobs/operations.ts";
 import { readNamedFigures } from "../src/lib/named-figures.ts";
@@ -63,10 +64,20 @@ test("a preview shows what changes and not what only moved", () => {
   const { steps, changes } = previewOperations(engine, sales, [{ do: "insert", lines: "'Q1 sales'!2:3" }, { do: "write", at: "'Q1 sales'!A2", rows: [["East", 10]] }, { do: "delete", lines: "'Q1 sales'!A:A" }], program);
   expect(steps).toEqual(["Insert rows 2 to 3 on Q1 sales", "Write to Q1 sales!A2:B2", "Delete column A on Q1 sales"]);
   // The total starts below the new rows, as in Excel, so it stays the same and only moved.
-  expect(changes.map(({ row, col, before, after }) => [row, col, before, after])).toEqual([[1, 0, null, 10]]);
+  expect(changes.filter(({ removed }) => !removed).map(({ row, col, before, after }) => [row, col, before, after])).toEqual([[1, 0, null, 10]]);
+  expect(changes.filter(({ removed }) => removed).map(({ before }) => before)).toEqual(["Region", "North", "South", "Total"]);
   const total = previewOperations(engine, sales, [{ do: "write", at: "Q1 sales!B2", rows: [[200]] }], program).changes;
   expect(total.map(({ row, before, after }) => [row, before, after])).toEqual([[1, 100, 200], [3, 150, 250]]);
   expect(previewOperations(engine, sales, [{ do: "write", at: "Sheet1!A1", rows: [["=1+1"]] }, { do: "write", at: "Sheet1!A2", rows: [[null]] }, { do: "format", cells: "Sheet1!A1", bold: false }], program).steps).toEqual(["Write =1+1 in Sheet1!A1", "Empty Sheet1!A2", "Format Sheet1!A1 as not bold"]);
+});
+
+test("a preview shows what goes with deleted rows and columns", () => {
+  const { changes } = previewOperations(engine, sales, [{ do: "insert", lines: "'Q1 sales'!1:1" }, { do: "delete", lines: "'Q1 sales'!3:3" }], program);
+  const [removed, others] = [changes.filter(({ removed }) => removed), changes.filter(({ removed }) => !removed)];
+  // Named by the place they had before all of it.
+  expect(removed.map(({ row, before, after }) => [row, before, after])).toEqual([[1, "North", null], [1, 100, null]]);
+  expect(others.map(({ before, after }) => [before, after])).toEqual([[150, 50]]);
+  expect(describeChanges(changes)).toContain('Q1 sales!A2: "North" was deleted with its row or column');
 });
 
 test("refuses what would go wrong, says where, and changes nothing", () => {

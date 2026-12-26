@@ -62,7 +62,8 @@ export function App() {
   const saveOutput = useRef<(() => Promise<boolean>) | null>(null);
   const insert = useRef<InsertFigure | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const account = useAccount([project?.id, output?.id].filter((id) => id !== undefined));
+  const saveOpen = async () => (await Promise.all([save.current?.(), saveOutput.current?.()])).every((isSaved) => isSaved !== false);
+  const account = useAccount([project?.id, output?.id].filter((id) => id !== undefined), saveOpen);
   const inAccount = !!account.server?.user && !!account.synced?.isComplete;
   const [askingAccount, setAskingAccount] = useState(false);
 
@@ -340,7 +341,7 @@ export function App() {
       {askingAccount && (
         <AccountBox
           account={account}
-          onSaveOpen={async () => (await Promise.all([save.current?.(), saveOutput.current?.()])).every((isSaved) => isSaved !== false)}
+          onSaveOpen={saveOpen}
           onClose={() => setAskingAccount(false)}
         />
       )}

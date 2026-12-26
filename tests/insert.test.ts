@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
-import { buildDocModel, initWasm, parseDocx } from "@extend-ai/react-docx";
+import { buildDocModel, initWasm, parseDocx, serializeDocx } from "@extend-ai/react-docx";
+import { unzipSync, zipSync } from "fflate";
 import { beforeAll, expect, test } from "vitest";
 import { createDocument, NS, readFigures, W, writeFigures } from "../src/office/document.ts";
 import type { Figure } from "../src/office/figures.ts";
 import { insertFigure, type Place } from "../src/office/insert.ts";
 import { keepLinks } from "../src/office/keep-links.ts";
-import { all, childOf, insertXml, pack, readXml, unpack, writeXml } from "../src/office/package.ts";
+import { all, childOf, insertXml, isSamePackage, pack, readXml, unpack, writeXml } from "../src/office/package.ts";
 import { addSlide, createSlides, insertFigure as insertOnSlide, readFigures as readSlides, writeFigures as writeSlides } from "../src/office/slides.ts";
 
 const blank = (kind: string) => new Uint8Array(readFileSync(new URL(`../public/blank.${kind}`, import.meta.url)));
@@ -57,6 +58,27 @@ test("a figure replaces the words that are selected", () => {
   const behind = insertFigure(once, "fig_Loss", { label: "Loss", content: "7" }, caret(0, "Profit: 1,4", "00.00.")).file;
   expect(lines(behind)).toEqual(["Profit: 1,400.00 7."]);
   expect(readFigures(behind)).toEqual([[KEY, "1,400.00"], ["fig_Loss", "7"]]);
+});
+
+test("a selection that ends inside a figure leaves the ones before it linked", () => {
+  let file = documentWith(line("x  y  z"));
+  file = insertFigure(file, "fig_A", { label: "A", content: "100" }, caret(0, "x ", " y  z")).file;
+  file = insertFigure(file, "fig_B", { label: "B", content: "200" }, caret(0, "x 100 y ", " z")).file;
+  expect(lines(file)).toEqual(["x 100 y 200 z"]);
+  const next = insertFigure(file, "fig_C", { label: "C", content: "300" }, caret(0, "x ", "0 z", "100 y 20")).file;
+  expect(lines(next)).toEqual(["x 100 y 200 300 z"]);
+  expect(readFigures(next)).toEqual([["fig_A", "100"], ["fig_B", "200"], ["fig_C", "300"]]);
+});
+
+test("a document that wasn't changed is known as the same, whenever it was written", async () => {
+  const file = insertFigure(documentWith(line("Profit: ")), KEY, PROFIT, caret(0, "Profit: ")).file;
+  const base = await parseDocx(new Uint8Array(file).buffer);
+  const model = await buildDocModel(base);
+  const first = keepLinks(new Uint8Array(await serializeDocx(model, base)), file, file);
+  const later = zipSync(unzipSync(keepLinks(new Uint8Array(await serializeDocx(model, base)), first, file)), { mtime: "2030-01-01" });
+  expect(later).not.toEqual(first);
+  expect(isSamePackage(first, later)).toBe(true);
+  expect(isSamePackage(first, writeFigures(first, { [KEY]: { label: "Profit", content: "9" } }))).toBe(false);
 });
 
 test("figures can stand side by side, before one another and at the start of a line", () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { askForCode, signIn } from "./lib/account.ts";
-import type { Account } from "./useAccount.ts";
+import { type Account, startAgain } from "./useAccount.ts";
 
 interface Props {
   account: Account;
@@ -51,8 +51,7 @@ export function AccountBox({ account, onSaveOpen, onClose }: Props) {
     attempt(async () => {
       const isSaved = await onSaveOpen();
       const synced = await account.sync();
-      const isSafe = isSaved && synced?.refused.length === 0 && (synced.isComplete || synced.newer.length > 0);
-      if (!isSafe && !window.confirm("Some changes couldn't be saved to your account. Sign out anyway? Those files stay in this browser, and sync when you sign in here again.")) return;
+      if (!(isSaved && synced?.isSent) && !window.confirm("Some changes couldn't be saved to your account. Sign out anyway? Those files stay in this browser, and sync when you sign in here again.")) return;
       await account.leave();
       startAgain();
     });
@@ -148,10 +147,4 @@ export function AccountBox({ account, onSaveOpen, onClose }: Props) {
       )}
     </dialog>
   );
-}
-
-/** Everything open belongs to whoever just left. */
-function startAgain() {
-  history.replaceState(null, "", location.pathname);
-  location.reload();
 }

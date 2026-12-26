@@ -111,6 +111,30 @@ test("other services: text and tool calls that arrive in pieces", async () => {
   ]);
 });
 
+test("other services: reasoning and fields of their own go back with the answer", async () => {
+  const signature = { google: { thought_signature: "abc" } };
+  const sent = stubService([
+    chunk({ reasoning_content: "Look ", reasoning_details: [{ type: "reasoning.text", text: "Look " }] }),
+    chunk({ reasoning_content: "first.", reasoning_details: [{ type: "reasoning.encrypted", data: "x" }], reasoning: "Look first." }),
+    chunk({ tool_calls: [{ index: 0, id: "a", type: "function", function: { name: "read_cells", arguments: "{" }, extra_content: signature }] }),
+    chunk({ tool_calls: [{ index: 0, function: { arguments: "}" } }], extra_content: signature }, "tool_calls"),
+  ]);
+  const reply = await local(request());
+  await local(request({ messages: [{ role: "assistant", reply }, { role: "user", results: [{ id: "a", content: "5", failed: false }] }] }));
+  expect(sent[1]!.body.messages).toEqual([
+    { role: "system", content: "Be brief." },
+    {
+      role: "assistant",
+      content: null,
+      reasoning_content: "Look first.",
+      reasoning_details: [{ type: "reasoning.text", text: "Look " }, { type: "reasoning.encrypted", data: "x" }],
+      extra_content: signature,
+      tool_calls: [{ id: "a", type: "function", function: { name: "read_cells", arguments: "{}" }, extra_content: signature }],
+    },
+    { role: "tool", tool_call_id: "a", content: "5" },
+  ]);
+});
+
 test("other services: every way to fail is said in words", async () => {
   const cases: [object[] | Response, string][] = [
     [[chunk({ content: "Half" })], "closed before the answer was finished"],
