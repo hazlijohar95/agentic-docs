@@ -2,7 +2,7 @@ import { type ParsedPresentation, parsePresentation, ReactPptxViewer, type Slide
 import "@extend-ai/react-pptx/styles.css";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { addTextBox, type Bounds, deleteObject, moveObject, type ObjectText, writeText } from "../office/objects.ts";
-import { addSlide, deleteSlide, moveSlide } from "../office/slides.ts";
+import { addSlide, deleteSlide, insertFigure, moveSlide } from "../office/slides.ts";
 import { type EditorProps, messageOf } from "./editor.ts";
 import { ObjectEditor } from "./ObjectEditor.tsx";
 
@@ -70,6 +70,13 @@ export default function SlidesEditor({ file, handleRef, onState, onError }: Edit
   const undo = useCallback(() => void step(({ file, undo, redo }) => (undo.length ? { file: undo.at(-1)!, undo: undo.slice(0, -1), redo: [...redo, file] } : null)), [step]);
   const redo = useCallback(() => void step(({ file, undo, redo }) => (redo.length ? { file: redo.at(-1)!, undo: [...undo, file], redo: redo.slice(0, -1) } : null)), [step]);
 
+  const slides = shown?.presentation.document.slides ?? [];
+  const at = Math.min(slide, Math.max(0, slides.length - 1));
+  const goTo = useCallback((index: number) => {
+    setSlide(index);
+    setSelected(null);
+  }, []);
+
   useImperativeHandle(
     handleRef,
     () => ({
@@ -79,10 +86,29 @@ export default function SlidesEditor({ file, handleRef, onState, onError }: Edit
         return latest.current?.file ?? file;
       },
       replace: (next) => edit(() => next),
+      insert: async (key, figure) => {
+        finishTyping();
+        const done: { result?: ReturnType<typeof insertFigure>; cause?: unknown } = { cause: new Error("The slides are still opening.") };
+        await step(({ file, presentation, undo }) => {
+          const { nodes, sourcePart } = presentation.document.slides[at] ?? { nodes: [] };
+          const taken = nodes.filter((node) => node.sourcePart === sourcePart).map(({ sourceId = "", transform: { x, y, width, height } }) => ({ id: sourceId, x, y, width, height }));
+          try {
+            done.result = insertFigure(file, at, key, figure, taken);
+          } catch (cause) {
+            // Whoever asked for the figure is told, not the person looking at the slides.
+            done.cause = cause;
+            return null;
+          }
+          return { file: done.result.file, undo: withinLimits([...undo, file]), redo: [] };
+        });
+        if (!done.result) throw done.cause;
+        if (done.result.at !== at) goTo(done.result.at);
+        return done.result.file;
+      },
       undo,
       redo,
     }),
-    [file, edit, undo, redo],
+    [file, edit, step, undo, redo, at, goTo],
   );
 
   useEffect(() => {
@@ -100,23 +126,28 @@ export default function SlidesEditor({ file, handleRef, onState, onError }: Edit
   }, []);
 
   useEffect(() => {
+    // The workbook can be open beside the slides and has an undo of its own.
+    let inUse = true;
+    const point = (event: PointerEvent) => {
+      const screen = root.current?.closest(".workspace");
+      inUse = !screen || (event.target instanceof Node && screen.contains(event.target));
+    };
     const press = (event: KeyboardEvent) => {
+      if (!inUse) return;
       const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches("input, textarea, select"));
       if (typing || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();
     };
+    window.addEventListener("pointerdown", point, true);
     window.addEventListener("keydown", press);
-    return () => window.removeEventListener("keydown", press);
+    return () => {
+      window.removeEventListener("pointerdown", point, true);
+      window.removeEventListener("keydown", press);
+    };
   }, [undo, redo]);
 
-  const slides = shown?.presentation.document.slides ?? [];
-  const at = Math.min(slide, Math.max(0, slides.length - 1));
-  const goTo = useCallback((index: number) => {
-    setSlide(index);
-    setSelected(null);
-  }, []);
   const onMove = useCallback((node: SlideNode, bounds: Bounds) => edit((file) => moveObject(file, node, bounds)), [edit]);
   const onText = useCallback((node: SlideNode, text: ObjectText) => void edit((file) => writeText(file, node, text)), [edit]);
   const onDelete = useCallback(

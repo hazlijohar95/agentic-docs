@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { address } from "./lib/workbook.ts";
 import { addressOfCells, type Cells, keyOf, labelOf, type NamedFigure, sameKey } from "./lib/named-figures.ts";
-import type { OutputKind } from "./lib/kinds.ts";
+import { addressOf, type OutputKind } from "./lib/kinds.ts";
+import { listFiles, type SavedFile } from "./lib/saved.ts";
+import type { Figures } from "./office/figures.ts";
 
 interface Props {
   figures: NamedFigure[];
@@ -17,17 +19,31 @@ interface Props {
   onName: (key: string, cells: Cells | null) => void;
   onSelect: (cells: Cells) => void;
   onPublish: (kind: OutputKind) => void;
+  /** The id of the workbook. */
+  workbook: string;
+  /** What is open beside the workbook, or null. */
+  output: OutputKind | null;
+  /** Everything that can be written from the workbook, also the figures of its report. */
+  published: Figures;
+  /** Puts a figure in the file beside the workbook. With cells, they get the name first. */
+  onInsert: (key: string, cells: Cells | null) => void;
 }
 
+const PLACES: Record<OutputKind, { button: string; help: string }> = {
+  document: { button: "Insert in document", help: "Click in the document where a number should go. Then select its cells here and insert them." },
+  slides: { button: "Insert on slide", help: "Go to a slide, then select cells here and insert them." },
+};
+
 /** Names cells of any workbook, so that a memo and slides can show them and be updated later. */
-export function FiguresPanel({ figures, selection, suggestion, busy, unpublished, refuse, onName, onSelect, onPublish }: Props) {
+export function FiguresPanel({ figures, selection, suggestion, busy, unpublished, refuse, onName, onSelect, onPublish, workbook, output, published, onInsert }: Props) {
+  const own = Object.entries(published).filter(([key]) => !figures.some((figure) => figure.key === key));
   return (
     <section className="assistant" aria-label="Figures">
       <h2>Figures</h2>
-      <p className="muted">Name cells to use them in a memo or on slides. When a number changes here, you can update those files.</p>
+      <p className="muted">{output ? PLACES[output].help : "Name cells to use them in a memo or on slides. When a number changes here, you can update those files."}</p>
       {selection ? (
         // A new selection starts with its own suggestion.
-        <NameForm key={addressOfCells(selection)} {...{ figures, selection, suggestion, busy, refuse, onName }} />
+        <NameForm key={addressOfCells(selection)} {...{ figures, selection, suggestion, busy, refuse, onName, output, onInsert }} />
       ) : (
         <p>Select cells in the sheet first.</p>
       )}
@@ -40,6 +56,11 @@ export function FiguresPanel({ figures, selection, suggestion, busy, unpublished
                 {figure.problem ? <span className="figure-problem">{figure.problem}</span> : <span>{Array.isArray(figure.content) ? `Table with ${figure.content.length} rows` : figure.content}</span>}
                 {figure.cells && <span className="muted">{addressOfCells(figure.cells)}</span>}
               </button>
+              {output && (
+                <button type="button" className="button" disabled={busy || !published[figure.key]} aria-label={`Insert ${figure.label}`} onClick={() => onInsert(figure.key, null)}>
+                  Insert
+                </button>
+              )}
               <button type="button" className="button" disabled={busy} aria-label={`Remove ${figure.label}`} onClick={() => onName(figure.key, null)}>
                 Remove
               </button>
@@ -47,8 +68,27 @@ export function FiguresPanel({ figures, selection, suggestion, busy, unpublished
           ))}
         </ul>
       )}
+      {output && own.length > 0 && (
+        <>
+          <h3>From the report</h3>
+          <ul className="figure-list" aria-label="Figures of the report">
+            {own.map(([key, { label, content }]) => (
+              <li key={key}>
+                <span className="figure-item">
+                  <strong>{label}</strong>
+                  <span>{Array.isArray(content) ? `Table with ${content.length} rows` : content}</span>
+                </span>
+                <button type="button" className="button" disabled={busy} aria-label={`Insert ${label}`} onClick={() => onInsert(key, null)}>
+                  Insert
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {!output && <FilesMade workbook={workbook} />}
       <div className="actions">
-        <button type="button" className="button button-primary" disabled={busy || !!unpublished} title={unpublished ?? undefined} onClick={() => onPublish("document")}>
+        <button type="button" className={output ? "button" : "button button-primary"} disabled={busy || !!unpublished} title={unpublished ?? undefined} onClick={() => onPublish("document")}>
           Write a memo
         </button>
         <button type="button" className="button" disabled={busy || !!unpublished} title={unpublished ?? undefined} onClick={() => onPublish("slides")}>
@@ -59,12 +99,42 @@ export function FiguresPanel({ figures, selection, suggestion, busy, unpublished
   );
 }
 
-function NameForm({ figures, selection, suggestion, busy, refuse, onName }: Pick<Props, "figures" | "suggestion" | "busy" | "refuse" | "onName"> & { selection: Cells }) {
+/** The documents and slides that take figures from this workbook. */
+function FilesMade({ workbook }: { workbook: string }) {
+  const [files, setFiles] = useState<SavedFile[]>([]);
+  useEffect(() => {
+    let current = true;
+    const show = (saved: SavedFile[]) => current && setFiles(saved.filter((file) => file.kind !== "workbook" && file.source === workbook));
+    listFiles().then(show, () => show([]));
+    return () => {
+      current = false;
+    };
+  }, [workbook]);
+  if (!files.length) return null;
+  return (
+    <>
+      <h3>Files with these figures</h3>
+      <ul className="figure-list">
+        {files.map(({ id, kind, fileName }) => (
+          <li key={id}>
+            <a className="figure-item" href={addressOf(kind, id)}>
+              {fileName}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function NameForm({ figures, selection, suggestion, busy, refuse, onName, output, onInsert }: Pick<Props, "figures" | "suggestion" | "busy" | "refuse" | "onName" | "output" | "onInsert"> & { selection: Cells }) {
   const [typed, setTyped] = useState<string | null>(null);
-  const name = typed ?? suggestion;
+  const cellsName = addressOfCells(selection);
+  const named = figures.find(({ cells }) => cells && addressOfCells(cells) === cellsName);
+  const name = typed ?? named?.label ?? suggestion;
   const key = keyOf(name);
   const existing = figures.find((figure) => key && sameKey(figure.key, key));
-  const isSame = existing?.cells && addressOfCells(existing.cells) === addressOfCells(selection);
+  const isSame = !!existing?.cells && addressOfCells(existing.cells) === cellsName;
   const problem = useMemo(() => (key ? refuse(key, selection) : name.trim() ? "Use letters or digits." : null), [key, name, refuse, selection]);
   // Excel only takes letters, digits and underscores, so people see what is left of what they typed.
   const kept = key && labelOf(key) !== name.trim() ? `It will be called ${labelOf(key)}.` : null;
@@ -75,16 +145,23 @@ function NameForm({ figures, selection, suggestion, busy, refuse, onName }: Pick
       className="field"
       onSubmit={(event) => {
         event.preventDefault();
-        if (key && !problem && !isSame && !busy) onName(key, selection);
+        if (!key || problem || busy) return;
+        if (output && (isSame || !existing)) onInsert(existing?.key ?? key, isSame ? null : selection);
+        else if (!isSame) onName(key, selection);
       }}
     >
       <label htmlFor="figure-name">Name for {cells}</label>
       <span className="field-value">
         <input id="figure-name" type="text" autoComplete="off" value={name} placeholder="Such as Gross margin" aria-describedby="figure-note" onChange={(event) => setTyped(event.target.value)} />
-        <button type="submit" className="button" disabled={busy || !key || !!problem || !!isSame}>
+        <button type={output ? "button" : "submit"} className="button" disabled={busy || !key || !!problem || isSame} onClick={() => output && key && onName(key, selection)}>
           {existing && !isSame ? "Move here" : "Add"}
         </button>
       </span>
+      {output && (
+        <button type="submit" className="button button-primary" disabled={busy || !key || !!problem || (!!existing && !isSame)}>
+          {PLACES[output].button}
+        </button>
+      )}
       <span id="figure-note" className="muted">
         {isSame ? `These cells are ${existing.label} already.` : (problem ?? (existing?.cells ? `${existing.label} is ${addressOfCells(existing.cells)} now.` : kept))}
       </span>

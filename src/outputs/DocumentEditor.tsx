@@ -1,5 +1,6 @@
-import { DocxEditorViewer, type ParsedDocxDocument, parseDocxForViewer, useDocxEditor, useDocxParagraphStyles } from "@extend-ai/react-docx";
-import { type MouseEvent, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { DocxEditorViewer, type DocxTextRange, type ParagraphNode, type ParsedDocxDocument, parseDocxForViewer, useDocxEditor, useDocxParagraphStyles } from "@extend-ai/react-docx";
+import { type MouseEvent, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { insertFigure, type Place } from "../office/insert.ts";
 import { keepLinks } from "../office/keep-links.ts";
 import { type EditorProps, messageOf } from "./editor.ts";
 
@@ -10,6 +11,13 @@ interface Loaded {
   document: ParsedDocxDocument;
   /** The file it replaced, for undo. */
   previous: Loaded | null;
+  /** Where the person was in the file it replaced. */
+  position?: Position;
+}
+
+interface Position {
+  range: DocxTextRange | undefined;
+  scroll: number;
 }
 
 const load = async (file: Uint8Array, previous: Loaded | null): Promise<Loaded> => ({
@@ -56,6 +64,24 @@ function Editor({ loaded, onLoad, handleRef, onState }: EditorProps & { loaded: 
 
   useEffect(() => onState({ version: model, changed: edited || loaded.key > 1, canUndo, canRedo }), [onState, model, edited, loaded, canUndo, canRedo]);
 
+  /** The caret stays here while someone presses a button beside the document. */
+  const range = useRef(loaded.position?.range);
+  if (editor.activeTextRange) range.current = editor.activeTextRange;
+  const page = useRef<HTMLDivElement>(null);
+  const position = (): Position => ({ range: range.current, scroll: page.current?.scrollTop ?? 0 });
+  useLayoutEffect(() => {
+    const { scroll } = loaded.position ?? {};
+    const [scroller, content] = [page.current, page.current?.firstElementChild];
+    if (!scroll || !scroller || !content) return;
+    // The pages get their height one after the other, so this waits until there is something to scroll to.
+    const observer = new ResizeObserver(() => {
+      scroller.scrollTop = scroll;
+      if (scroller.scrollTop >= scroll - 1) observer.disconnect();
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [loaded]);
+
   /** The file as it last left the editor, with its links to the workbook. */
   const last = useRef(loaded.file);
   const bytes = async () => {
@@ -63,16 +89,24 @@ function Editor({ loaded, onLoad, handleRef, onState }: EditorProps & { loaded: 
     last.current = keepLinks(new Uint8Array(await editor.getDocxBytes()), last.current, loaded.file);
     return last.current;
   };
+  const replace = async (file: Uint8Array, at = position()) => {
+    // Undo goes back to what was on the screen, which may be newer than what was loaded.
+    const before = edited ? await load(await bytes(), loaded.previous) : loaded;
+    onLoad({ ...(await load(file, before)), key: loaded.key + 1, position: at });
+  };
   useImperativeHandle(handleRef, () => ({
     bytes,
-    replace: async (file) => {
-      // Undo goes back to what was on the screen, which may be newer than what was loaded.
-      const before = edited ? await load(await bytes(), loaded.previous) : loaded;
-      onLoad({ ...(await load(file, before)), key: loaded.key + 1 });
+    replace,
+    insert: async (key, figure) => {
+      const { range, scroll } = position();
+      const { file, end } = insertFigure(await bytes(), key, figure, range ? placeOf(model.nodes, range) : null);
+      const caret = range && end !== null ? { location: range.start.location, offset: end } : undefined;
+      await replace(file, { range: caret ? { start: caret, end: caret } : range, scroll });
+      return file;
     },
     undo: () => {
       if (editor.canUndo) editor.undo();
-      else if (loaded.previous) onLoad({ ...loaded.previous, key: loaded.key + 1 });
+      else if (loaded.previous) onLoad({ ...loaded.previous, key: loaded.key + 1, position: position() });
     },
     redo: editor.redo,
   }));
@@ -121,9 +155,31 @@ function Editor({ loaded, onLoad, handleRef, onState }: EditorProps & { loaded: 
           Insert table
         </button>
       </div>
-      <div className="output-page">
+      <div ref={page} className="output-page">
         <DocxEditorViewer editor={editor} mode="edit" defaultZoom="automatic" />
       </div>
     </>
   );
+}
+
+/** The place of a caret or selection, with the words around it. A selection over several paragraphs counts as a caret at its end. */
+function placeOf(nodes: ParsedDocxDocument["model"]["nodes"], { start, end }: DocxTextRange): Place | null {
+  const { location } = end;
+  const block = location.kind === "paragraph" ? location.nodeIndex : location.tableIndex;
+  const node = nodes[block];
+  let paragraph: ParagraphNode | undefined;
+  if (location.kind === "paragraph") paragraph = node?.type === "paragraph" ? node : undefined;
+  else if (node?.type === "table") {
+    paragraph = node.rows[location.rowIndex]?.cells[location.cellIndex]?.nodes.filter((inner) => inner.type === "paragraph")[location.paragraphIndex];
+  }
+  if (!paragraph) return null;
+  const text = paragraph.children.map((child) => (child.type === "text" ? child.text : "")).join("");
+  const from = JSON.stringify(start.location) === JSON.stringify(location) ? start.offset : end.offset;
+  return {
+    block,
+    ...(location.kind === "table-cell" && { cell: { row: location.rowIndex, column: location.cellIndex, paragraph: location.paragraphIndex } }),
+    before: text.slice(0, from),
+    selected: text.slice(from, end.offset),
+    after: text.slice(end.offset),
+  };
 }

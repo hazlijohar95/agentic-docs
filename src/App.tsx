@@ -1,5 +1,5 @@
 import { initWasm } from "@extend-ai/react-xlsx";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Home } from "./Home.tsx";
 import { jobs } from "./jobs/index.ts";
 import type { Job, Publication } from "./jobs/job.ts";
@@ -9,7 +9,8 @@ import { findLoss } from "./lib/loss.ts";
 import { loadOutput, loadWorkbook } from "./lib/saved.ts";
 import type { SourcedCells } from "./lib/sheet.ts";
 import { applyEdit, type Difference, findDifferences } from "./lib/workbook.ts";
-import { OutputScreen } from "./outputs/OutputScreen.tsx";
+import { type InsertFigure, type OpenWorkbook, OutputScreen } from "./outputs/OutputScreen.tsx";
+import { useWide } from "./useWide.ts";
 import { type Panel, Workspace } from "./Workspace.tsx";
 
 interface Project {
@@ -46,12 +47,17 @@ const NEW = { savedAt: null, firstSheet: null, differences: [], lost: [], docume
 export function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [output, setOutput] = useState<Output | null>(null);
+  /** The open workbook with its figures as they are now. */
+  const [live, setLive] = useState<OpenWorkbook | null>(null);
+  /** Whether someone asked for the workbook beside the open file, or null to show it when the file takes its figures from it. */
+  const [beside, setBeside] = useState<boolean | null>(null);
   const [incoming, setIncoming] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [hash, setHash] = useState(location.hash);
   const save = useRef<(() => Promise<boolean>) | null>(null);
   const saveOutput = useRef<(() => Promise<boolean>) | null>(null);
+  const insert = useRef<InsertFigure | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -73,11 +79,16 @@ export function App() {
   const showWorkspace = wanted?.kind === "workbook" && project?.id === wanted.id;
   const showOutput = !!output && wanted?.kind === output.kind && wanted.id === output.id;
 
-  const attempt = async (work: () => Promise<{ kind: FileKind; id: string }>): Promise<boolean> => {
+  const wide = useWide();
+  const source = output?.source ?? null;
+  const showBoth = showOutput && wide && !!project && (source === project.id || (source === null && beside === true)) && beside !== false;
+
+  /** Opens something and goes to its address, unless it opens beside what is on the screen. */
+  const attempt = async (work: () => Promise<{ kind: FileKind; id: string } | null>): Promise<boolean> => {
     setError(null);
     try {
-      const { kind, id } = await work();
-      location.hash = addressOf(kind, id);
+      const opened = await work();
+      if (opened) location.hash = addressOf(opened.kind, opened.id);
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The file could not be opened.");
@@ -87,18 +98,20 @@ export function App() {
 
   const openOutput = (load: () => Promise<Omit<Output, "key">>) =>
     attempt(async () => {
+      if (saveOutput.current && !(await saveOutput.current())) throw new Error("The open file could not be saved. Download it before opening another.");
       const next = await load();
+      setBeside(null);
       setOutput((current) => ({ ...next, key: (current?.key ?? 0) + 1 }));
       return next;
     });
 
-  const open = async (load: () => Promise<Omit<Project, "key">>): Promise<boolean> => {
+  const open = async (load: () => Promise<Omit<Project, "key">>, isBeside = false): Promise<boolean> => {
     if (save.current && !(await save.current()) && !window.confirm("Open another workbook? The latest changes to this one could not be saved and will be lost.")) return false;
     return attempt(async () => {
       const next = await load();
       setIncoming([]);
       setProject((current) => ({ ...next, key: (current?.key ?? 0) + 1 }));
-      return { kind: "workbook", id: next.id };
+      return isBeside ? null : { kind: "workbook", id: next.id };
     });
   };
 
@@ -117,24 +130,39 @@ export function App() {
       return { ...saved, file: new Uint8Array(await file.arrayBuffer()) };
     });
 
-  const openSavedWorkbook = (id: string) =>
+  const showBeside = (id: string | null) => {
+    setBeside(id !== null);
+    if (id !== null && id !== project?.id) void openSavedWorkbook(id, true);
+  };
+
+  // A file opens together with its workbook, but never in place of another workbook that is open.
+  useEffect(() => {
+    if (showOutput && wide && source && !project) void openSavedWorkbook(source, true).then((opened) => opened || setError(null));
+  }, [showOutput, wide, source]);
+
+  const openSavedWorkbook = (id: string, isBeside = false) =>
     open(async () => {
       const { file, sheet, documents, sourcedCells, lost = [], ...saved } = await loadWorkbook(id);
       const bytes = await file.arrayBuffer();
       const { job } = await inspectFile(bytes);
-      const panel = documents.length ? "documents" : "assistant";
+      const panel = isBeside ? "figures" : documents.length ? "documents" : "assistant";
       return { ...saved, lost, file: bytes, job, firstSheet: sheet, panel, documents: await Promise.all(documents.map(readDocument)), sourcedCells: new Map(sourcedCells) };
-    });
+    }, isBeside);
 
   const split = (kind: FileKind, before: string, id: string) => {
     if (location.hash === addressOf(kind, before)) {
       history.replaceState(null, "", addressOf(kind, id));
       setHash(location.hash);
     }
-    if (kind === "workbook") setProject((current) => current && { ...current, id });
-    else setOutput((current) => current && { ...current, id });
+    if (kind === "workbook") {
+      setProject((current) => current && { ...current, id });
+      // The file beside it keeps following the version on the screen.
+      if (showBoth) setOutput((current) => current && current.source === before ? { ...current, source: id } : current);
+    } else setOutput((current) => current && { ...current, id });
     setError("Another tab changed this file too. Your version is now saved as a separate file.");
   };
+
+  const setSource = useCallback((source: string) => setOutput((current) => current && { ...current, source }), []);
 
   const newOutput = (kind: OutputKind, publication: Publication | null, source: string | null) =>
     openOutput(async () => ({ ...(await createOutput(kind, publication)), kind, id: crypto.randomUUID(), savedAt: null, source }));
@@ -161,11 +189,10 @@ export function App() {
       if (!(await openWorkbook(workbook))) return;
     } else if (sources.length && !project) {
       if (!(await startBlank("documents"))) return;
-    } else if (sources.length && project) location.hash = addressOf("workbook", project.id);
+    } else if (sources.length && project && !showBoth) location.hash = addressOf("workbook", project.id);
     if (sources.length) setIncoming(sources);
     const kind = written && kindOf(written.name);
     if (!written || !kind || kind === "workbook") return;
-    if (saveOutput.current && !(await saveOutput.current())) return setError("The open file could not be saved. Download it before opening another.");
     await openOutput(async () => ({ kind, id: crypto.randomUUID(), savedAt: null, file: new Uint8Array(await written.arrayBuffer()), fileName: written.name, source: null }));
   };
 
@@ -205,7 +232,7 @@ export function App() {
           </button>
         </div>
       )}
-      <div className="screens">
+      <div className={showBoth ? "screens is-split" : "screens"}>
         {project && (
           <Workspace
             key={project.key}
@@ -221,7 +248,13 @@ export function App() {
             initialDocuments={project.documents}
             initialSourcedCells={project.sourcedCells}
             incoming={incoming}
-            visible={showWorkspace}
+            visible={showWorkspace || showBoth}
+            output={showBoth ? output.kind : null}
+            onFigures={setLive}
+            onInsert={async (key, figure, id) => {
+              if (!insert.current) throw new Error("The file beside the workbook isn't open any more.");
+              await insert.current(key, figure, id);
+            }}
             onOpenFile={() => picker.current?.click()}
             onPublish={(kind, publication, id) => void newOutput(kind, publication, id)}
             saveRef={save}
@@ -238,6 +271,11 @@ export function App() {
               file={output.file}
               fileName={output.fileName}
               source={output.source}
+              onSource={setSource}
+              open={live && live.id === project?.id ? live : null}
+              beside={showBoth}
+              onBeside={wide ? showBeside : null}
+              insertRef={insert}
               saveRef={saveOutput}
               onSplit={(id) => split(output.kind, output.id, id)}
             />

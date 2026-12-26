@@ -25,7 +25,7 @@ export function createDocument(template: Uint8Array, title: string, blocks: Bloc
   for (const block of blocks) {
     if (block.type === "table") {
       const rows = rowsOf(figures, block.figure);
-      insertXml(body, tableXml(block.figure, rows, block.widths), section);
+      insertXml(body, tableXml(block.figure, rows, block.widths, PAGE_WIDTH, true), section);
       // Word needs a paragraph between a table and whatever follows it.
       insertXml(body, `<w:p ${NS}/>`, section);
       continue;
@@ -130,10 +130,33 @@ export function without(keys: string[], others: string[]): string[] {
   });
 }
 
-const runXml = (text: string) => `<w:r><w:t xml:space="preserve">${escape(text)}</w:t></w:r>`;
+export const runXml = (text: string) => `<w:r><w:t xml:space="preserve">${escape(text)}</w:t></w:r>`;
 
-function tableXml(key: string, rows: Rows, widths: number[]): string {
-  const columns = widths.map((share) => Math.round(share * PAGE_WIDTH));
+/** Whether a document has a style. One that wasn't made from our template lacks the style of the tables. */
+export function hasStyle(parts: Parts, id: string): boolean {
+  const styles = readRelationships(parts, documentPart(parts)).find(({ type, target }) => type.endsWith("/styles") && parts[target])?.target;
+  return !!styles && all(readXml(parts, styles), W, "style").some((style) => style.getAttributeNS(W, "styleId") === id);
+}
+
+/** An id that no bookmark in the document has. */
+export const freeId = (root: Element) => 1 + Math.max(0, ...all(root, W, "bookmarkStart").map((mark) => Number(mark.getAttributeNS(W, "id")) || 0));
+
+/** How much text of a paragraph comes before a mark in it. `textOf` says what each element counts for. */
+export function textBefore(paragraph: Element, mark: Element, textOf = (element: Element) => (element.localName === "t" ? (element.textContent ?? "") : "")): number {
+  let length = 0;
+  for (const element of [...paragraph.getElementsByTagName("*")]) {
+    if (element === mark) break;
+    // Tab stops in the look of a paragraph are called `tab` too, but only what is in a run is text.
+    if (element.namespaceURI === W && (element.parentNode as Element | null)?.localName === "r") length += textOf(element).length;
+  }
+  return length;
+}
+
+/** Tables have the look of a style, or plain lines when the document doesn't have it. */
+export function tableXml(key: string, rows: Rows, widths: number[], pageWidth: number, styled: boolean): string {
+  const line = (side: string) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`;
+  const [style, borders] = styled ? ['<w:tblStyle w:val="FigureTable"/>', ""] : ["", `<w:tblBorders>${["top", "bottom", "insideH"].map(line).join("")}</w:tblBorders>`];
+  const columns = widths.map((share) => Math.round(share * pageWidth));
   const isNumber = columns.map((_, column) => holdsNumbers(rows, column));
   const row = (cells: Rows[number], index: number) =>
     `<w:tr><w:trPr><w:cantSplit/>${index ? "" : "<w:tblHeader/>"}</w:trPr>${columns
@@ -142,7 +165,7 @@ function tableXml(key: string, rows: Rows, widths: number[]): string {
         return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr><w:p>${align}${runXml(String(cells[column] ?? ""))}</w:p></w:tc>`;
       })
       .join("")}</w:tr>`;
-  return `<w:tbl ${NS}><w:tblPr><w:tblStyle w:val="FigureTable"/><w:tblW w:w="${PAGE_WIDTH}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblLook w:val="0020" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/><w:tblCaption w:val="${key}"/></w:tblPr><w:tblGrid>${columns.map((width) => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>${rows.map(row).join("")}</w:tbl>`;
+  return `<w:tbl ${NS}><w:tblPr>${style}<w:tblW w:w="${Math.round(pageWidth)}" w:type="dxa"/>${borders}<w:tblLayout w:type="fixed"/><w:tblLook w:val="0020" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/><w:tblCaption w:val="${key}"/></w:tblPr><w:tblGrid>${columns.map((width) => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>${rows.map(row).join("")}</w:tbl>`;
 }
 
 /** Whether a column reads as amounts, which are set to the right. Empty cells don't count. */

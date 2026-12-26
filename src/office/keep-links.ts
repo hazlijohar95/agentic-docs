@@ -1,4 +1,4 @@
-import { bookmarks, documentPart, linkedKeys, NS, readExpected, runText, tables, W, without, writeExpected } from "./document.ts";
+import { bookmarks, documentPart, freeId, linkedKeys, NS, readExpected, runText, tables, textBefore, W, without, writeExpected } from "./document.ts";
 import { all, childOf, childrenOf, type Element, insertXml, pack, readXml, removeNode, unpack, writeXml } from "./package.ts";
 
 /** Text of a document in one string, with where each paragraph starts. */
@@ -64,16 +64,6 @@ function linksIn({ root, paragraphs }: Flat): Link[] {
     const start = paragraph.start + textBefore(holder, marks[0]!);
     return [{ key, start, end: start + runs.map(runText).join("").length, paragraph }];
   });
-}
-
-/** How much text of a paragraph comes before a mark in it. */
-function textBefore(paragraph: Element, mark: Element): number {
-  let length = 0;
-  for (const element of [...paragraph.getElementsByTagName("*")]) {
-    if (element === mark) break;
-    if (element.namespaceURI === W && element.localName === "t") length += (element.textContent ?? "").length;
-  }
-  return length;
 }
 
 function keepText(after: Flat, before: Flat, isLast: boolean): boolean {
@@ -152,8 +142,10 @@ function insertLink({ root, paragraphs }: Flat, key: string, start: number, leng
   const parent = (first?.parentNode as Element | undefined) ?? paragraph.element;
   // The two marks have to stand side by side, not one inside a hyperlink and one outside.
   if (covered.some((run) => run.parentNode !== parent)) return false;
-  const id = 1 + Math.max(0, ...all(root, W, "bookmarkStart").map((mark) => Number(mark.getAttributeNS(W, "id")) || 0));
-  const behind = (covered.at(-1)?.nextSibling ?? first ?? null) as Element | null;
+  const id = freeId(root);
+  const last = covered.at(-1);
+  // Nothing comes behind the last run of a paragraph, and the mark then goes at its end.
+  const behind = (last ? last.nextSibling : (first ?? null)) as Element | null;
   insertXml(parent, `<w:bookmarkStart ${NS} w:id="${id}" w:name="${key}"/>`, first ?? null);
   insertXml(parent, `<w:bookmarkEnd ${NS} w:id="${id}"/>`, behind);
   return true;
