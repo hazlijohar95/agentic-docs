@@ -8,7 +8,7 @@ import { openArchive } from "./archive.ts";
 import { OfficeError } from "./office-error.ts";
 
 export type OfficeTask =
-  | { action: "create"; workbook: Uint8Array; format: OutputFormat }
+  | { action: "create"; workbook: Uint8Array; /** Its file name, for the title of what is made from it. */ workbookName: string; format: OutputFormat }
   | { action: "compare" | "update"; workbook: Uint8Array; /** A memo or slides, and its name. */ file: Uint8Array; name: string };
 
 export interface OfficeResult {
@@ -30,7 +30,7 @@ export const asset = async (path: string) => new Uint8Array(await readFile(new U
 export async function runOffice(task: OfficeTask): Promise<OfficeResult> {
   const workbook = openWorkbook(task.workbook);
   if (task.action === "create") {
-    const { publication, warnings } = await publish(workbook);
+    const { publication, warnings } = await publish(workbook, task.workbookName);
     const { figures, document, slides } = publication;
     const { format } = task;
     const { fileName: name } = format === "docx" ? document : slides;
@@ -41,16 +41,17 @@ export async function runOffice(task: OfficeTask): Promise<OfficeResult> {
 
   // Opened before the workbook is calculated, so that a wrong file is refused at once.
   const { bytes, format } = openOutput(task.file);
-  const { publication, warnings } = await publish(workbook);
+  // The title is only for new files.
+  const { publication, warnings } = await publish(workbook, "");
   const { file, linked, changes } = reading("file", () => refreshFigures(format, bytes, publication.figures));
   // Without this, a memo that lost its links would look as if it were up to date.
   if (!linked) throw new OfficeError("no_linked_figures", "No figure in this file is linked to a workbook, so there is nothing to compare. Only files made by Agentic Docs have these links.");
   return { file: task.action === "update" ? { name: task.name, format, bytes: file } : null, linked, changes, warnings };
 }
 
-async function publish(workbook: Uint8Array) {
+async function publish(workbook: Uint8Array, name: string) {
   const engine = await initWasm(await asset("src/engine/duke_sheets.wasm"));
-  return reading("workbook", () => publishWorkbook(engine, workbook));
+  return reading("workbook", () => publishWorkbook(engine, workbook, name));
 }
 
 function openWorkbook(file: Uint8Array): Uint8Array {

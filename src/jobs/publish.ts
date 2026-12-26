@@ -1,6 +1,8 @@
 import { address, type Engine, findDifferences, readFormulas, readValue, type Workbook } from "../lib/workbook.ts";
+import { addressOfCells, type Cells, type NamedFigure, readCells, readNamedFigures, sameKey } from "../lib/named-figures.ts";
 import { jobs } from "./index.ts";
 import type { Publication } from "./job.ts";
+import { addNamed, publishNamed } from "./named-publication.ts";
 
 /** Why a workbook has nothing to publish. The message is written for the person who sent it. */
 export class PublishError extends Error {
@@ -14,7 +16,7 @@ export class PublishError extends Error {
 
 /** A reason to look at the figures before relying on them. */
 export interface Warning {
-  code: "differs_from_saved" | "not_compared" | "can_differ_from_excel" | "check_failed";
+  code: "differs_from_saved" | "not_compared" | "can_differ_from_excel" | "check_failed" | "figure_left_out";
   message: string;
   /** Where to look, such as `Variance!D2`. At most 20 cells. */
   cells: string[];
@@ -24,22 +26,13 @@ const MOST_CELLS = 20;
 /** Functions that `engine/UPSTREAM.md` lists as giving another result than Excel without an error. */
 const CAN_DIFFER = /\b(FORECAST\.ETS|SUMX2PY2|SUMX2MY2|SUMXMY2)\b/i;
 
-/** Opens a workbook, calculates it and returns what its job says about it. Runs in the browser and in Node. */
-export function publishWorkbook(engine: Engine, bytes: Uint8Array): { publication: Publication; warnings: Warning[] } {
+/** Opens a workbook, calculates it and returns what it says. Runs in the browser and in Node. */
+export function publishWorkbook(engine: Engine, bytes: Uint8Array, fileName: string): Published {
   const workbook = engine.Workbook.fromBytes(bytes);
   try {
     const warnings = calculateAndCompare(workbook);
-    const job = jobs.find((job) => job.recognizes(workbook));
-    if (!job) throw new PublishError("unknown_job", `This workbook wasn't made for a job this version knows. It knows: ${jobs.map(({ title }) => title).join(", ")}.`);
-    const report = job.report(workbook);
-    if (!report?.totals.length) throw new PublishError("no_report", `The report of this ${job.title.toLowerCase()} workbook isn't finished. Open it in Agentic Docs and run "${job.commands[0]?.title}".`);
-    const problem = job.problem(workbook);
-    if (problem) throw new PublishError("unreliable_report", problem.message);
-
-    for (const { title, passed, detail, cell } of job.checks(workbook)) {
-      if (!passed) warnings.push({ code: "check_failed", message: `${title}: ${detail}`, cells: cell ? [nameOf(cell)] : [] });
-    }
-    return { publication: job.publish(report), warnings };
+    const published = publishOpen(workbook, fileName);
+    return { ...published, warnings: [...warnings, ...published.warnings] };
   } finally {
     try {
       workbook.free();
@@ -47,6 +40,52 @@ export function publishWorkbook(engine: Engine, bytes: Uint8Array): { publicatio
       // The engine crashed on this workbook and can't free it. The error it gave then is the one to report.
     }
   }
+}
+
+interface Published {
+  publication: Publication;
+  warnings: Warning[];
+}
+
+/** What a calculated workbook says: the report of its job, the figures people named in it, or both. */
+export function publishOpen(workbook: Workbook, fileName: string): Published {
+  const job = jobs.find((job) => job.recognizes(workbook));
+  const named = readNamedFigures(workbook);
+  const report = job?.report(workbook);
+  if (!job || !report?.totals.length) {
+    const usable = named.filter(({ content }) => content !== null);
+    if (usable.length) return { publication: publishNamed(fileName, usable), warnings: leftOut(named) };
+    const [broken] = named;
+    if (broken) throw new PublishError("unreliable_report", `The figure ${broken.label} can't be used. ${broken.problem}`);
+    if (!job) throw new PublishError("unknown_job", `This workbook has no figures yet. Open it in Agentic Docs, select cells and name them as a figure. Or start with a job: ${jobs.map(({ title }) => title).join(", ")}.`);
+    throw new PublishError("no_report", `The report of this ${job.title.toLowerCase()} workbook isn't finished. Open it in Agentic Docs and run "${job.commands[0]?.title}".`);
+  }
+  const problem = job.problem(workbook);
+  if (problem) throw new PublishError("unreliable_report", problem.message);
+
+  const publication = job.publish(report);
+  // The files made from this workbook already use these keys for the report.
+  const clashing = (key: string) => Object.keys(publication.figures).some((other) => sameKey(other, key));
+  const checked = named.map((figure) => (clashing(figure.key) ? { ...figure, content: null, problem: "The report has a figure with the same name. Choose another one." } : figure));
+  const failed = job.checks(workbook).filter(({ passed }) => !passed);
+  return {
+    publication: addNamed(publication, checked.filter(({ content }) => content !== null)),
+    warnings: [...failed.map(({ title, detail, cell }): Warning => ({ code: "check_failed", message: `${title}: ${detail}`, cells: cell ? [nameOf(cell)] : [] })), ...leftOut(checked)],
+  };
+}
+
+const leftOut = (named: NamedFigure[]): Warning[] =>
+  named.flatMap(({ label, cells, problem }) => (problem === null ? [] : [{ code: "figure_left_out", message: `The figure ${label} was left out. ${problem}`, cells: cells ? [addressOfCells(cells)] : [] }]));
+
+/** Why these cells can't become a figure under this key, or null. */
+export function refuseName(workbook: Workbook, key: string, cells: Cells): string | null {
+  const { problem } = readCells(workbook, cells);
+  if (problem) return problem;
+  const job = jobs.find((job) => job.recognizes(workbook));
+  if (job?.rebuilt.includes(cells.sheet)) return `${cells.sheet} is made again whenever the figures are compared, so a name could end up on another account. Name cells on another sheet. The report's own figures are linked already.`;
+  const report = job?.report(workbook);
+  const own = job && report?.totals.length && !job.problem(workbook) ? Object.keys(job.publish(report).figures) : [];
+  return own.some((other) => sameKey(other, key)) ? "The report has a figure with this name. Choose another one." : null;
 }
 
 /** Calculates a workbook that was just opened, and says where its results may not be those of the program that saved it. */

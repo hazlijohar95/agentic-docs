@@ -12,7 +12,7 @@ const SLIDE = "application/vnd.openxmlformats-officedocument.presentationml.slid
 export type Slide =
   | { type: "title"; title: Text; subtitle: Text }
   | { type: "text"; title: Text; points: Text }
-  | { type: "figures"; title: Text; items: { label: string; value: Text; note: Text }[] }
+  | { type: "figures"; title: Text; items: { label: string; value: Text; note?: Text }[] }
   | { type: "chart"; title: Text; figure: string; note: Text }
   | { type: "table"; title: Text; figure: string; /** The width of each column as a share of the table. */ widths: number[] };
 
@@ -22,6 +22,9 @@ const LAYOUTS = { title: "title", text: "obj", figures: "titleOnly", chart: "tit
 /** Distances on a slide are in EMU, 914,400 to the inch. The template's slides are 13.33 by 7.5 inches. */
 const AREA = { x: 609600, y: 1524000, width: 10972800, height: 4724400 };
 const ROW_HEIGHT = 420000;
+const EMU_PER_POINT = 12700;
+/** The widest a digit gets in the template's bold font, as a share of its size. */
+const CHARACTER_WIDTH = 0.6;
 
 interface Box {
   x: number;
@@ -202,14 +205,16 @@ function insertSlide(parts: Parts, slide: Slide, figures: Figures, at: number): 
   if (slide.type === "figures") {
     const gap = 304800;
     const width = Math.round((AREA.width - gap * (slide.items.length - 1)) / slide.items.length);
-    const size = slide.items.length > 3 ? 32 : 44;
+    // Everything on one slide has the same size, at which the longest amount still fits on a line.
+    const longest = Math.max(...slide.items.map(({ value }) => textOf(figures, value).length));
+    const size = Math.min(slide.items.length > 3 ? 32 : 44, Math.floor(width / EMU_PER_POINT / (CHARACTER_WIDTH * longest)));
     slide.items.forEach(({ label, value, note }, index) => {
       const x = AREA.x + index * (width + gap);
       shapes.push(
         lineXml(next(), { x, y: AREA.y + 457200, width, height: 0 }),
         textBox(label, { x, y: AREA.y + 533400, width, height: 400050 }, { size: 16, muted: true }),
         textBox(value, { x, y: AREA.y + 933450, width, height: 831850 }, { size, bold: true }),
-        textBox(note, { x, y: AREA.y + 1765300, width, height: 685800 }, { size: 16, muted: true }),
+        ...(note === undefined ? [] : [textBox(note, { x, y: AREA.y + 1765300, width, height: 685800 }, { size: 16, muted: true })]),
       );
     });
   }

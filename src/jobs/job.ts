@@ -93,6 +93,8 @@ export interface Job {
   /** Whether an opened workbook was made for this job, so that a downloaded file can be continued later. */
   recognizes: (workbook: Workbook) => boolean;
   commands: Command[];
+  /** Sheets that a command makes again. A cell there can hold another account afterwards, so it can't be named as a figure. */
+  rebuilt: string[];
   inputs: InputField[];
   checks: (workbook: Workbook) => Check[];
   /** Null until the workbook has what the report needs. */

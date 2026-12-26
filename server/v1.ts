@@ -45,7 +45,8 @@ export function createV1(key: string | null, run: Run<OfficeTask, OfficeResult>)
     const form = await readForm(c);
     const format = form.get("format");
     if (format !== "docx" && format !== "pptx") throw new OfficeError("invalid_request", "Set `format` to docx for a memo or pptx for slides.");
-    const { file, linked, warnings } = await run({ action: "create", format, workbook: (await readFile(form, "workbook")).bytes });
+    const workbook = await readFile(form, "workbook");
+    const { file, linked, warnings } = await run({ action: "create", format, workbook: workbook.bytes, workbookName: workbook.name });
     return c.json({ file: fileJson(file), linked, warnings });
   });
 

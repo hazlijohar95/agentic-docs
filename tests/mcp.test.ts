@@ -71,6 +71,7 @@ test.each([["auto", "modern"], ["legacy", "legacy"]] as const)("a client that co
     ["compare_accounts", false, true],
     ["read_report", true, undefined],
     ["set_cells", false, true],
+    ["name_figure", false, true],
     ["create_document", false, false],
     ["compare_document", true, undefined],
     ["update_document", false, true],

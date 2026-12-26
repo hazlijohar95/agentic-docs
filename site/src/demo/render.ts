@@ -60,7 +60,7 @@ function slide(item: Slide, figures: Figures): string {
       return `<div class="slide">${title}<p>${words(item.points, figures)}</p></div>`;
     case "figures":
       return `<div class="slide">${title}<div class="slide-figures">${item.items
-        .map(({ label, value, note }) => `<div><p>${escape(label)}</p><p class="slide-value">${words(value, figures)}</p><p>${words(note, figures)}</p></div>`)
+        .map(({ label, value, note }) => `<div><p>${escape(label)}</p><p class="slide-value">${words(value, figures)}</p>${note === undefined ? "" : `<p>${words(note, figures)}</p>`}</div>`)
         .join("")}</div></div>`;
     case "chart":
       return `<div class="slide">${title}<div class="slide-chart fig" data-key="${item.figure}">${bars(rowsOf(figures, item.figure))}</div><p class="slide-note">${words(item.note, figures)}</p></div>`;

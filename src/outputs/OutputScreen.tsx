@@ -253,7 +253,7 @@ function FiguresNotice({ changes, workbook, busy, onUpdate, onKeep }: FiguresNot
 const MOST_ROWS = 4;
 
 function FigureDifference({ before, after }: Pick<FigureChange, "before" | "after">) {
-  if (after === null) return <span>No longer in the workbook, so it stays as it is.</span>;
+  if (after === null) return <span>The workbook has no value for this now, so it stays as it is.</span>;
   if (before === "") return <span>This was typed over or deleted. {typeof after === "string" ? `The workbook says ${after}, and an` : "An"} update leaves the document as it is.</span>;
   if (typeof before === "string" || typeof after === "string") {
     return (

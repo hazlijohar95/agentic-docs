@@ -91,7 +91,7 @@ beforeAll(async () => {
 afterAll(() => void server.close());
 
 test("creates a memo and slides that show what the workbook says", async () => {
-  const { figures } = publishWorkbook(engine, workbook).publication;
+  const { figures } = publishWorkbook(engine, workbook, "my workbook").publication;
   for (const [format, read] of [["docx", readDocument], ["pptx", readSlides]] as const) {
     const answer = await call("create", { workbook, format });
     expect(answer.status).toBe(200);
@@ -249,9 +249,9 @@ test("a workbook that takes too long is stopped, and the next one still works", 
   const heavy = rewriteFormula(slow, "SUMPRODUCT((ROW($1:$1000000)*1)*(ROW($1:$1000000)*1))");
   const once = createRunner<OfficeTask, OfficeResult>(OFFICE_WORKER, { timeout: 1_500, atOnce: 1, waiting: 1 });
   const [stopped, next, refused] = await Promise.allSettled([
-    once({ action: "create", workbook: heavy, format: "docx" }),
-    once({ action: "create", workbook, format: "docx" }),
-    once({ action: "create", workbook, format: "docx" }),
+    once({ action: "create", workbookName: "Book.xlsx", workbook: heavy, format: "docx" }),
+    once({ action: "create", workbookName: "Book.xlsx", workbook, format: "docx" }),
+    once({ action: "create", workbookName: "Book.xlsx", workbook, format: "docx" }),
   ]);
   expect(stopped).toMatchObject({ status: "rejected", reason: { code: "too_complex" } });
   expect(next).toMatchObject({ status: "fulfilled", value: { file: { format: "docx" } } });
