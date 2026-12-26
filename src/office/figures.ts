@@ -38,6 +38,22 @@ function contentOf(figures: Figures, key: string): string | Rows {
   return figure.content;
 }
 
+/** Rows of a table that fit on a slide, its heading included. */
+export const SLIDE_ROWS = 11;
+const LONGEST_VALUE = 24;
+/** The narrowest and widest a column gets, counted in characters. */
+const [NARROW, WIDE] = [6, 40];
+
+/** Whether it is short enough to stand large on a slide. Longer text is a sentence, not an amount. */
+export const isValue = (content: string | Rows): content is string => typeof content === "string" && content.length <= LONGEST_VALUE && !content.includes("\n");
+
+/** The width of each column of a table as a share of the whole, by the longest text in it. */
+export function widthsOf(rows: Rows): number[] {
+  const longest = (rows[0] ?? []).map((_, column) => Math.min(WIDE, Math.max(NARROW, ...rows.map((row) => String(row[column] ?? "").length))));
+  const total = longest.reduce((sum, width) => sum + width, 0);
+  return longest.map((width) => width / total);
+}
+
 /** What a file says for each linked figure. A key can come up twice, because people copy paragraphs and slides. */
 export type Shown = [key: string, content: string | Rows][];
 

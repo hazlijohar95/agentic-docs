@@ -170,6 +170,14 @@ The name is an ordinary Excel name that starts with `fig_`, such as `fig_Gross_m
 
 Code: `src/lib/named-figures.ts` reads them, `src/office/names.ts` writes a name into the file without touching the rest, and `src/jobs/named-publication.ts` lays out the memo and slides.
 
+### Workbook and document side by side
+
+In a window at least 1080 pixels wide, a document or slides open beside the workbook they take their figures from. Click in the document, select cells in the sheet and choose "Insert in document": the cells get a name if they have none, and the figure lands at the caret or replaces the selected words. A table goes below the paragraph. On slides a figure takes free space on the slide you are on, or a new slide after it. When a number changes in the sheet, the file beside it says so at once, and still changes only when you choose to update.
+
+A file follows one workbook. A blank or opened file gets its workbook with the first figure you insert. The Figures panel lists the files made from a workbook.
+
+Code: `src/App.tsx` decides what stands side by side, `src/office/insert.ts` puts a figure in a document, and `insertFigure` in `src/office/slides.ts` puts one on a slide.
+
 ### Documents and slides
 
 A job turns its report into one list of figures, and describes the memo and the slides as data that names figures by key. `src/office/` makes `.docx` and `.pptx` files from that, reads the figures in a file back, and writes new ones into it. These are plain functions from bytes to bytes without a browser, so a server or a command line can run the same code.

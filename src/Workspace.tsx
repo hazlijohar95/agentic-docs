@@ -9,10 +9,12 @@ import { PublishError, publishOpen, refuseName } from "./jobs/publish.ts";
 import { extractTables } from "./lib/api.ts";
 import { openDocument, type SourceDocument } from "./lib/document.ts";
 import type { OutputKind } from "./lib/kinds.ts";
-import { type Cells, readNamedFigures, suggestLabel } from "./lib/named-figures.ts";
+import { type Cells, labelOf, type NamedFigure, readCells, readNamedFigures, suggestLabel } from "./lib/named-figures.ts";
 import { type ReviewCell, type ReviewColumn, type ReviewTable, reviewTable } from "./lib/review.ts";
 import { cellKey, countOverwritten, fitColumns, holdsInserted, insertTable, parseCellKey, type SourcedCells, toA1 } from "./lib/sheet.ts";
 import { address, applyEdit, type Difference, type Edit, previewEdit, readValue, setContent, sheetNamed } from "./lib/workbook.ts";
+import type { Figure, Figures } from "./office/figures.ts";
+import type { OpenWorkbook } from "./outputs/OutputScreen.tsx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { SourceStrip } from "./SourceStrip.tsx";
 import { SAVE_LABELS, useSaving } from "./useSaving.ts";
@@ -79,6 +81,12 @@ interface Props {
   onOpenFile: () => void;
   /** Makes a document or slides about the workbook saved under this id. */
   onPublish: (kind: OutputKind, publication: Publication, id: string) => void;
+  /** What is open beside the workbook, or null. */
+  output: OutputKind | null;
+  /** Tells what the workbook says now, after every change. */
+  onFigures: (workbook: OpenWorkbook) => void;
+  /** Puts a figure of the workbook saved under this id in the file beside it. */
+  onInsert: (key: string, figure: Figure, id: string) => Promise<void>;
   /** Saves now and tells whether every change is safe. */
   saveRef: RefObject<(() => Promise<boolean>) | null>;
   onSplit: (id: string) => void;
@@ -100,6 +108,9 @@ export function Workspace({
   visible,
   onOpenFile,
   onPublish,
+  output,
+  onFigures,
+  onInsert,
   saveRef,
   onSplit,
 }: Props) {
@@ -167,17 +178,22 @@ export function Workspace({
       }),
     };
   }, [workbook, job, revision]);
-  /** The figures people named, and why nothing can be written from the workbook yet, or null. */
-  const [figures, unpublished] = useMemo(() => {
-    if (!workbook) return [[], "The workbook is still loading."];
+  /** The figures people named, everything that can be written, and why nothing can be written from the workbook yet, or null. */
+  const [figures, published, unpublished] = useMemo((): [NamedFigure[], Figures, string | null] => {
+    if (!workbook) return [[], {}, "The workbook is still loading."];
     try {
-      publishOpen(workbook, fileName);
-      return [readNamedFigures(workbook), null];
+      return [readNamedFigures(workbook), publishOpen(workbook, fileName).publication.figures, null];
     } catch (cause) {
       if (!(cause instanceof PublishError)) throw cause;
-      return [readNamedFigures(workbook), cause.code === "unknown_job" ? "Name a figure first. Select its cells and open Figures." : cause.message];
+      return [readNamedFigures(workbook), {}, cause.code === "unknown_job" ? "Name a figure first. Select its cells and open Figures." : cause.message];
     }
   }, [workbook, fileName, revision]);
+  useEffect(() => {
+    if (workbook) onFigures({ id, fileName, figures: published });
+  }, [workbook, id, fileName, published, onFigures]);
+  useEffect(() => {
+    if (output) setPanel("figures");
+  }, [output]);
   const failedChecks = state?.checks.filter(({ passed }) => !passed) ?? [];
 
   // A proposal describes the workbook it was made from, so any later edit withdraws it.
@@ -275,11 +291,24 @@ export function Workspace({
   );
   const refuse = useCallback((key: string, cells: Cells) => (workbook ? refuseName(workbook, key, cells) : null), [workbook, revision]);
 
-  const nameFigure = (key: string, cells: Cells | null) =>
+  const writeName = async (key: string, cells: Cells | null) => {
+    const { setName } = await import("./office/names.ts");
+    await controller.transformWorkbook((bytes, activeSheetName) => ({ bytes: setName(bytes, key, cells), activeSheetName }));
+    if (cells) setTarget({ sheet: cells.sheet, ...cells.start });
+  };
+  const nameFigure = (key: string, cells: Cells | null) => attempt(() => writeName(key, cells));
+
+  /** Puts a figure in the file beside the workbook, and names its cells first when they have no name yet. */
+  const insertFigure = (key: string, cells: Cells | null) =>
     attempt(async () => {
-      const { setName } = await import("./office/names.ts");
-      await controller.transformWorkbook((bytes, activeSheetName) => ({ bytes: setName(bytes, key, cells), activeSheetName }));
-      if (cells) setTarget({ sheet: cells.sheet, ...cells.start });
+      // Naming cells replaces the workbook, so they are read before that.
+      const content = cells && workbook && readCells(workbook, cells).content;
+      const figure = content ? { label: labelOf(key), content } : published[key];
+      if (!figure) throw new Error("The workbook has no value for this figure.");
+      if (cells) await writeName(key, cells);
+      const id = await keep();
+      if (!id) throw new Error("The workbook could not be saved, so nothing can be linked to it.");
+      await onInsert(key, figure, id);
     });
 
   const activeDocument = documents.find((document) => document.id === shownPage?.documentId) ?? null;
@@ -601,6 +630,10 @@ export function Workspace({
             onName={(key, cells) => void nameFigure(key, cells)}
             onSelect={({ sheet, start }) => showCell({ sheet, ...start })}
             onPublish={(kind) => void publish(kind)}
+            workbook={id}
+            output={output}
+            published={published}
+            onInsert={(key, cells) => void insertFigure(key, cells)}
           />
         )}
         {panel === "documents" && (

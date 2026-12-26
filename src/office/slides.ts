@@ -1,6 +1,6 @@
 import { addChart, readChart, writeChart } from "./chart.ts";
 import { holdsNumbers } from "./document.ts";
-import { type Figures, isKey, type Rows, rowsOf, type Shown, type Text, textOf } from "./figures.ts";
+import { type Figure, type Figures, isKey, isValue, type Rows, rowsOf, type Shown, SLIDE_ROWS, type Text, textOf, widthsOf } from "./figures.ts";
 import { addPart, all, childOf, childrenOf, describe, type Element, escape, insertXml, OFFICE, pack, type Parts, prune, readRelationships, readXml, relate, removeNode, removeRelationship, unpack, writeXml } from "./package.ts";
 
 export const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -12,7 +12,7 @@ const SLIDE = "application/vnd.openxmlformats-officedocument.presentationml.slid
 export type Slide =
   | { type: "title"; title: Text; subtitle: Text }
   | { type: "text"; title: Text; points: Text }
-  | { type: "figures"; title: Text; items: { label: string; value: Text; note?: Text }[] }
+  | { type: "figures"; title: Text; items: { label?: string; value: Text; note?: Text }[] }
   | { type: "chart"; title: Text; figure: string; note: Text }
   | { type: "table"; title: Text; figure: string; /** The width of each column as a share of the table. */ widths: number[] };
 
@@ -20,13 +20,17 @@ export type Slide =
 const LAYOUTS = { title: "title", text: "obj", figures: "titleOnly", chart: "titleOnly", table: "titleOnly" };
 
 /** Distances on a slide are in EMU, 914,400 to the inch. The template's slides are 13.33 by 7.5 inches. */
+const TEMPLATE = { width: 12192000, height: 6858000 };
 const AREA = { x: 609600, y: 1524000, width: 10972800, height: 4724400 };
+const GAP = 304800;
 const ROW_HEIGHT = 420000;
 const EMU_PER_POINT = 12700;
 /** The widest a digit gets in the template's bold font, as a share of its size. */
 const CHARACTER_WIDTH = 0.6;
 
-interface Box {
+const PROMPT = "Add your points here";
+
+export interface Box {
   x: number;
   y: number;
   width: number;
@@ -43,9 +47,73 @@ export function createSlides(template: Uint8Array, title: string, slides: Slide[
 
 export function addSlide(bytes: Uint8Array, at: number): Uint8Array {
   const parts = unpack(bytes);
-  insertSlide(parts, { type: "text", title: "New slide", points: "Add your points here" }, {}, at);
+  insertSlide(parts, { type: "text", title: "New slide", points: PROMPT }, {}, at);
   return pack(parts);
 }
+
+/**
+ * Puts a linked figure in the free space of a slide, or on a new slide after it when there is no room. `taken` is where
+ * the objects of the slide are, by the id they have in the file. Returns the slide that has the figure.
+ */
+export function insertFigure(bytes: Uint8Array, at: number, key: string, figure: Figure, taken: (Box & { id: string })[]): { file: Uint8Array; at: number } {
+  const { label, content } = figure;
+  if (Array.isArray(content) && content.length > SLIDE_ROWS) throw new Error(`This table has ${content.length} rows, and a slide has room for ${SLIDE_ROWS}. Select fewer rows.`);
+  const parts = unpack(bytes);
+  const figures = { [key]: figure };
+  const area = areaOf(parts);
+  const value = isValue(content);
+  const width = value ? Math.round((area.width - 2 * GAP) / 3) : area.width;
+  const height = Array.isArray(content) ? ROW_HEIGHT * content.length : 1231900;
+  const part = slideParts(parts)[at];
+  const root = part && readXml(parts, part);
+  // The words that a new slide asks for are not in the way.
+  const prompts = root ? childrenOf(all(root, P, "spTree")[0]!, P, "sp").filter((object) => readBody(object) === PROMPT) : [];
+  const ignored = prompts.map((object) => all(object, P, "cNvPr")[0]?.getAttribute("id"));
+  const box = freeBox(area, { width, height }, taken.filter(({ id }) => !ignored.includes(id)));
+  if (!part || !root || !box) {
+    const slide: Slide = Array.isArray(content)
+      ? { type: "table", title: label, figure: key, widths: widthsOf(content) }
+      : value
+        ? { type: "figures", title: label, items: [{ value: { figure: key } }] }
+        : { type: "text", title: label, points: { figure: key } };
+    const next = part ? at + 1 : at;
+    insertSlide(parts, slide, figures, next);
+    return { file: pack(parts), at: next };
+  }
+  prompts.forEach(removeNode);
+  const tree = all(root, P, "spTree")[0]!;
+  const id = Math.max(1, ...all(root, P, "cNvPr").map((properties) => Number(properties.getAttribute("id")))) + 1;
+  const shapes = Array.isArray(content)
+    ? [tableXml(id, key, content, widthsOf(content), box)]
+    : [
+        textBoxXml(id, "Text", label, { ...box, height: 400050 }, { size: 16, muted: true }),
+        textBoxXml(id + 1, key, content, { ...box, y: box.y + 400050, height: 831850 }, value ? { size: valueSize(width, content.length, 44), bold: true } : { size: 18 }),
+      ];
+  for (const shape of shapes) insertXml(tree, shape, childOf(tree, P, "extLst") ?? null);
+  writeXml(parts, part, root);
+  return { file: pack(parts), at };
+}
+
+/** The first place, from the top and the left, where a box touches nothing. */
+function freeBox(area: Box, { width, height }: Pick<Box, "width" | "height">, taken: Box[]): Box | null {
+  const step = GAP / 4;
+  for (let y = area.y; y + height <= area.y + area.height; y += step) {
+    for (let x = area.x; x + width <= area.x + area.width + 1; x += width + GAP) {
+      if (!taken.some((other) => x < other.x + other.width && other.x < x + width && y < other.y + other.height + step && other.y < y + height + step)) return { x, y, width, height };
+    }
+  }
+  return null;
+}
+
+/** The part of a slide below its title, for the size of the slides in this file. */
+function areaOf(parts: Parts): Box {
+  const size = childOf(readXml(parts, presentationPart(parts)), P, "sldSz");
+  const [across, down] = [(Number(size?.getAttribute("cx")) || TEMPLATE.width) / TEMPLATE.width, (Number(size?.getAttribute("cy")) || TEMPLATE.height) / TEMPLATE.height];
+  return { x: Math.round(AREA.x * across), y: Math.round(AREA.y * down), width: Math.round(AREA.width * across), height: Math.round(AREA.height * down) };
+}
+
+/** The size at which an amount still fits on one line, in points. */
+const valueSize = (width: number, longest: number, most: number) => Math.min(most, Math.floor(width / EMU_PER_POINT / (CHARACTER_WIDTH * longest)));
 
 export function moveSlide(bytes: Uint8Array, from: number, to: number): Uint8Array {
   return editPresentation(bytes, (_parts, _name, list) => {
@@ -192,6 +260,7 @@ function writeTable(object: Element, table: Element, rows: Rows): void {
 
 function insertSlide(parts: Parts, slide: Slide, figures: Figures, at: number): void {
   const presentation = presentationPart(parts);
+  const area = areaOf(parts);
   let id = 1;
   const next = () => (id += 1);
   const placeholder = (type: string, text: Text, name: string) =>
@@ -203,32 +272,31 @@ function insertSlide(parts: Parts, slide: Slide, figures: Figures, at: number): 
   if (slide.type === "title") shapes.push(placeholder('type="subTitle" idx="1"', slide.subtitle, "Subtitle"));
   if (slide.type === "text") shapes.push(placeholder('idx="1"', slide.points, "Text"));
   if (slide.type === "figures") {
-    const gap = 304800;
-    const width = Math.round((AREA.width - gap * (slide.items.length - 1)) / slide.items.length);
+    const width = Math.round((area.width - GAP * (slide.items.length - 1)) / slide.items.length);
     // Everything on one slide has the same size, at which the longest amount still fits on a line.
     const longest = Math.max(...slide.items.map(({ value }) => textOf(figures, value).length));
-    const size = Math.min(slide.items.length > 3 ? 32 : 44, Math.floor(width / EMU_PER_POINT / (CHARACTER_WIDTH * longest)));
+    const size = valueSize(width, longest, slide.items.length > 3 ? 32 : 44);
     slide.items.forEach(({ label, value, note }, index) => {
-      const x = AREA.x + index * (width + gap);
+      const x = area.x + index * (width + GAP);
       shapes.push(
-        lineXml(next(), { x, y: AREA.y + 457200, width, height: 0 }),
-        textBox(label, { x, y: AREA.y + 533400, width, height: 400050 }, { size: 16, muted: true }),
-        textBox(value, { x, y: AREA.y + 933450, width, height: 831850 }, { size, bold: true }),
-        ...(note === undefined ? [] : [textBox(note, { x, y: AREA.y + 1765300, width, height: 685800 }, { size: 16, muted: true })]),
+        lineXml(next(), { x, y: area.y + 457200, width, height: 0 }),
+        ...(label === undefined ? [] : [textBox(label, { x, y: area.y + 533400, width, height: 400050 }, { size: 16, muted: true })]),
+        textBox(value, { x, y: area.y + 933450, width, height: 831850 }, { size, bold: true }),
+        ...(note === undefined ? [] : [textBox(note, { x, y: area.y + 1765300, width, height: 685800 }, { size: 16, muted: true })]),
       );
     });
   }
   if (slide.type === "chart") {
     chart = addChart(parts, rowsOf(figures, slide.figure));
-    shapes.push(textBox(slide.note, { ...AREA, y: 1295400, height: 370000 }, { size: 14, muted: true }));
+    shapes.push(textBox(slide.note, { ...area, y: 1295400, height: 370000 }, { size: 14, muted: true }));
   }
-  if (slide.type === "table") shapes.push(tableXml(next(), slide.figure, rowsOf(figures, slide.figure), slide.widths));
+  if (slide.type === "table") shapes.push(tableXml(next(), slide.figure, rowsOf(figures, slide.figure), slide.widths, area));
 
   // The slide names its chart by a relationship, so the part has to exist before its content is complete.
   const part = addPart(parts, "ppt/slides/slide#.xml", SLIDE, `<p:sld ${NS}/>`);
   relate(parts, part, "slideLayout", layoutPart(parts, presentation, LAYOUTS[slide.type]));
   if (chart && slide.type === "chart") {
-    const box = { ...AREA, y: 1752600, height: 4495800 };
+    const box = { ...area, y: 1752600, height: 4495800 };
     shapes.push(
       `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${next()}" name="${slide.figure}" descr="${escape(figures[slide.figure]!.label)}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>${boxXml("p:xfrm", box)}<a:graphic><a:graphicData uri="${C}"><c:chart xmlns:c="${C}" r:id="${relate(parts, part, "chart", chart)}"/></a:graphicData></a:graphic></p:graphicFrame>`,
     );
@@ -286,8 +354,8 @@ export const textBoxXml = (id: number, name: string, text: string, box: Box, loo
 const lineXml = (id: number, box: Box) =>
   `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="Line"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${boxXml("a:xfrm", box)}<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="19050"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></p:spPr></p:cxnSp>`;
 
-function tableXml(id: number, key: string, rows: Rows, widths: number[]): string {
-  const columns = widths.map((share) => Math.round(share * AREA.width));
+function tableXml(id: number, key: string, rows: Rows, widths: number[], { x, y, width }: Box): string {
+  const columns = widths.map((share) => Math.round(share * width));
   const isNumber = columns.map((_, column) => holdsNumbers(rows, column));
   const none = ["L", "R", "T"].map((side) => `<a:ln${side} w="0"><a:noFill/></a:ln${side}>`).join("");
   const cell = (text: string, row: number, column: number) => {
@@ -296,5 +364,5 @@ function tableXml(id: number, key: string, rows: Rows, widths: number[]): string
     return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${paragraphsXml(text, { size: 14, bold: !row }, align)}</a:txBody><a:tcPr marL="72000" marR="72000" anchor="ctr">${none}${line}<a:noFill/></a:tcPr></a:tc>`;
   };
   const body = rows.map((row, index) => `<a:tr h="${ROW_HEIGHT}">${columns.map((_, column) => cell(String(row[column] ?? ""), index, column)).join("")}</a:tr>`);
-  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${key}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>${boxXml("p:xfrm", { ...AREA, height: ROW_HEIGHT * rows.length })}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid>${columns.map((width) => `<a:gridCol w="${width}"/>`).join("")}</a:tblGrid>${body.join("")}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  return `<p:graphicFrame ${NS}><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${key}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>${boxXml("p:xfrm", { x, y, width, height: ROW_HEIGHT * rows.length })}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1"/><a:tblGrid>${columns.map((width) => `<a:gridCol w="${width}"/>`).join("")}</a:tblGrid>${body.join("")}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 }

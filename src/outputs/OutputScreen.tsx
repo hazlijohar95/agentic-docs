@@ -3,7 +3,7 @@ import { money } from "../lib/format.ts";
 import { addressOf, download, KINDS, type OutputKind } from "../lib/kinds.ts";
 import { publishSavedWorkbook, savedWorkbooks } from "../lib/publish.ts";
 import type { SavedFile } from "../lib/saved.ts";
-import { compareFigures, type FigureChange, type Figures, type Rows, type Shown } from "../office/figures.ts";
+import { compareFigures, type Figure, type FigureChange, type Figures, type Rows, type Shown } from "../office/figures.ts";
 import { SAVE_LABELS, useSaving } from "../useSaving.ts";
 import { type EditorHandle, type EditorState, messageOf } from "./editor.ts";
 import { Mark } from "../Mark.tsx";
@@ -17,6 +17,16 @@ const UNTOUCHED: EditorState = { version: null, changed: false, canUndo: false, 
 /** The workbook behind the linked figures, or null when it isn't in this browser. */
 type Origin = { fileName: string; figures: Figures } | null;
 
+/** The workbook that is open in the app, with its figures as they are now. */
+export interface OpenWorkbook {
+  id: string;
+  fileName: string;
+  figures: Figures;
+}
+
+/** Puts a figure of the workbook with this id where the person is working in the file. */
+export type InsertFigure = (key: string, figure: Figure, workbook: string) => Promise<void>;
+
 interface Props {
   kind: OutputKind;
   id: string;
@@ -26,17 +36,24 @@ interface Props {
   fileName: string;
   /** The id of the workbook its figures come from. */
   source: string | null;
+  onSource: (id: string) => void;
+  open: OpenWorkbook | null;
+  /** Whether the workbook is on the screen beside this file. */
+  beside: boolean;
+  /** Shows a workbook beside this file, or hides it for null. Null when there is no room for two. */
+  onBeside: ((workbook: string | null) => void) | null;
+  insertRef: RefObject<InsertFigure | null>;
   saveRef: RefObject<(() => Promise<boolean>) | null>;
   onSplit: (id: string) => void;
 }
 
 /** A Word document or slides, with the figures it takes from a workbook. */
-export function OutputScreen({ kind, id, savedAt, file, fileName, source: initialSource, saveRef, onSplit }: Props) {
-  const [source, setSource] = useState(initialSource);
+export function OutputScreen({ kind, id, savedAt, file, fileName, source, onSource, open, beside, onBeside, insertRef, saveRef, onSplit }: Props) {
+  const [initialSource] = useState(source);
   const [state, setState] = useState(UNTOUCHED);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown>([]);
-  const [origin, setOrigin] = useState<Origin | undefined>(undefined);
+  const [saved, setSaved] = useState<Origin | undefined>(undefined);
   const [workbooks, setWorkbooks] = useState<SavedFile[]>([]);
   const [busy, setBusy] = useState(false);
   const editor = useRef<EditorHandle>(null);
@@ -75,17 +92,20 @@ export function OutputScreen({ kind, id, savedAt, file, fileName, source: initia
     readShown(file).catch((cause: unknown) => setError(messageOf(cause, "The file could not be read.")));
   }, [file, readShown]);
 
+  // An open workbook is followed while it changes. Another one is read from where it was saved.
+  const isOpen = !!open && open.id === source;
+  const origin = isOpen ? open : saved;
+
   // The workbook may have changed in another tab, so it is read again whenever someone comes back to this one.
   const linked = shown.length > 0;
   useEffect(() => {
-    if (!linked) return;
     let current = true;
     const read = async () => {
       const saved = await savedWorkbooks().catch(() => []);
-      const found = source && saved.some(({ id }) => id === source) ? await publishSavedWorkbook(source).catch(() => null) : null;
+      const found = linked && !isOpen && source && saved.some(({ id }) => id === source) ? await publishSavedWorkbook(source).catch(() => null) : null;
       if (!current) return;
       setWorkbooks(saved);
-      setOrigin(found && { fileName: found.fileName, figures: found.publication?.figures ?? {} });
+      setSaved(found && { fileName: found.fileName, figures: found.publication?.figures ?? {} });
     };
     void read();
     window.addEventListener("focus", read);
@@ -93,7 +113,7 @@ export function OutputScreen({ kind, id, savedAt, file, fileName, source: initia
       current = false;
       window.removeEventListener("focus", read);
     };
-  }, [linked, source]);
+  }, [linked, isOpen, source]);
 
   const changes = useMemo(() => (origin ? compareFigures(shown, origin.figures) : []), [origin, shown]);
 
@@ -112,21 +132,53 @@ export function OutputScreen({ kind, id, savedAt, file, fileName, source: initia
     }
   };
 
+  useImperativeHandle(
+    insertRef,
+    () => async (key, figure, workbook) => {
+      if (!editor.current) throw new Error("The file is still opening.");
+      const next = await editor.current.insert(key, figure);
+      onSource(workbook);
+      await readShown(next);
+    },
+    [onSource, readShown],
+  );
+
+  const workbook = source ?? open?.id;
   const Editor = EDITORS[kind];
   return (
     <div className="workspace">
       <header>
-        <a className="home-link" href="#" title="All jobs">
-          <Mark /> Agentic Docs
-        </a>
+        {!beside && (
+          <a className="home-link" href="#" title="All jobs">
+            <Mark /> Agentic Docs
+          </a>
+        )}
         <span className="workbook-name">{fileName}</span>
         <span className="save-state" role="status">
           {SAVE_LABELS[saveState]}
         </span>
-        {origin && source && (
+        {!onBeside && origin && source && (
           <a className="button" href={addressOf("workbook", source)}>
             Open workbook
           </a>
+        )}
+        {onBeside && !beside && workbook && (
+          <button type="button" className="button" onClick={() => onBeside(workbook)}>
+            Show workbook
+          </button>
+        )}
+        {onBeside && !workbook && workbooks.length > 0 && (
+          <WorkbookPicker label="Use numbers from" workbooks={workbooks} onPick={onBeside} />
+        )}
+        {onBeside && beside && workbook && (
+          <>
+            <button type="button" className="button" onClick={() => onBeside(null)}>
+              Hide workbook
+            </button>
+            <a className="button" href={addressOf("workbook", workbook)}>
+              Close
+            </a>
+          </>
         )}
         <button type="button" className="button" disabled={!canUndo} onClick={() => editor.current?.undo()}>
           Undo
@@ -168,14 +220,7 @@ export function OutputScreen({ kind, id, savedAt, file, fileName, source: initia
           <span>
             {shown.length} figures in this file come from a workbook{source ? " that is no longer in this browser" : ""}. Choose a workbook to compare them with.
           </span>
-          <select aria-label="Workbook" value="" onChange={(event) => setSource(event.target.value)}>
-            <option value="">Choose a workbook</option>
-            {workbooks.map(({ id, fileName }) => (
-              <option key={id} value={id}>
-                {fileName}
-              </option>
-            ))}
-          </select>
+          <WorkbookPicker label="Choose a workbook" workbooks={workbooks} onPick={onSource} />
         </div>
       )}
       {origin && changes.length > 0 && (
@@ -195,6 +240,19 @@ export function OutputScreen({ kind, id, savedAt, file, fileName, source: initia
         </Contained>
       </div>
     </div>
+  );
+}
+
+function WorkbookPicker({ label, workbooks, onPick }: { label: string; workbooks: SavedFile[]; onPick: (id: string) => void }) {
+  return (
+    <select aria-label={label} value="" onChange={(event) => onPick(event.target.value)}>
+      <option value="">{label}</option>
+      {workbooks.map(({ id, fileName }) => (
+        <option key={id} value={id}>
+          {fileName}
+        </option>
+      ))}
+    </select>
   );
 }
 
