@@ -8,7 +8,7 @@ export async function publishSavedWorkbook(id: string): Promise<{ fileName: stri
   const [engine, { file, fileName }] = await Promise.all([initWasm(), loadWorkbook(id)]);
   const bytes = new Uint8Array(await file.arrayBuffer());
   try {
-    return { fileName, publication: publishWorkbook(engine, bytes).publication };
+    return { fileName, publication: publishWorkbook(engine, bytes, fileName).publication };
   } catch (error) {
     if (error instanceof PublishError) return { fileName, publication: null };
     throw error;

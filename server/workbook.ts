@@ -2,11 +2,13 @@ import { initWasm } from "@extend-ai/react-xlsx/vanilla";
 import { budgetVsActual } from "../src/jobs/budget-vs-actual.ts";
 import { ACCOUNT_TYPES, type AccountType, type ComparisonJob, type Inputs, type Ledger, type Line } from "../src/jobs/comparison.ts";
 import type { CellRef, Comparison } from "../src/jobs/job.ts";
-import { calculateAndCompare, nameOf, type Warning } from "../src/jobs/publish.ts";
+import { calculateAndCompare, nameOf, refuseName, type Warning } from "../src/jobs/publish.ts";
 import { yearOnYear } from "../src/jobs/year-on-year.ts";
 import { readAmount } from "../src/lib/compare.ts";
 import { findLoss } from "../src/lib/loss.ts";
+import { addressOfCells, keyOf, type NamedFigure, parseCells, readNamedFigures, sameKey } from "../src/lib/named-figures.ts";
 import { type CellContent, type Engine, readValue, setContent, sheetNamed, type Workbook } from "../src/lib/workbook.ts";
+import { setName } from "../src/office/names.ts";
 import { openArchive } from "./archive.ts";
 import { asset, reading } from "./office.ts";
 import { OfficeError } from "./office-error.ts";
@@ -35,6 +37,8 @@ export type WorkbookTask =
   | { action: "import"; workbook: Uint8Array; sheet: SourceSheet; source: Uint8Array; from: Import }
   | { action: "write"; workbook: Uint8Array; sheet: SourceSheet; periods: string[]; lines: Line[] }
   | { action: "set"; workbook: Uint8Array; cells: { cell: string; value: string | number }[] }
+  /** Names cells as a figure, in any Excel workbook. Without cells the name is removed. */
+  | { action: "name"; workbook: Uint8Array; name: string; cells: string | null }
   | { action: "compare" | "report"; workbook: Uint8Array };
 
 export interface WorkbookResult {
@@ -65,15 +69,17 @@ export async function runWorkbook(task: WorkbookTask): Promise<WorkbookResult> {
     case "import": {
       const { lines, skipped } = reading("source", () => readTables(engine, task.source, (tables) => readLines(pickTable(tables, task.from.sheet), task.from)));
       const periods = task.from.periods.map(({ name }) => name);
-      return edit(engine, task.workbook, fill(task.sheet, { periods, lines }), () => ({ ...summarize(periods, lines), skipped }));
+      return edit(engine, task.workbook, fill(task.sheet, { periods, lines }), (workbook) => ({ ...summarize(periods, lines), skipped, ...figuresOn(workbook, task.sheet) }));
     }
     case "write":
-      return edit(engine, task.workbook, fill(task.sheet, task), () => summarize(task.periods, task.lines));
+      return edit(engine, task.workbook, fill(task.sheet, task), (workbook) => ({ ...summarize(task.periods, task.lines), ...figuresOn(workbook, task.sheet) }));
     case "set":
       {
       const changed: object[] = [];
       return edit(engine, task.workbook, (workbook, job) => void changed.push(...setCells(workbook, job, task.cells)), () => ({ changed }));
     }
+    case "name":
+      return reading("workbook", () => nameFigure(engine, task.workbook, task.name, task.cells));
     case "compare":
       return edit(engine, task.workbook, (workbook, job) => {
         const command = job.commands.find(({ id }) => id === "compare")!;
@@ -89,7 +95,7 @@ export async function runWorkbook(task: WorkbookTask): Promise<WorkbookResult> {
 type JobEdit = (workbook: Workbook, job: ComparisonJob) => void;
 
 /** Opens a job's workbook, changes it, and answers with what the report says after that. */
-function edit(engine: Engine, file: Uint8Array, change: JobEdit | null, describe: () => object = () => ({})): WorkbookResult {
+function edit(engine: Engine, file: Uint8Array, change: JobEdit | null, describe: (workbook: Workbook) => object = () => ({})): WorkbookResult {
   return reading("workbook", () => {
     const { bytes, format } = openArchive(file, "workbook");
     if (format !== "xlsx") throw new OfficeError("wrong_file_type", "The workbook has to be an Excel file (.xlsx).");
@@ -107,11 +113,52 @@ function edit(engine: Engine, file: Uint8Array, change: JobEdit | null, describe
         if (lost.length) throw new OfficeError("invalid_request", `Saving this workbook here would lose its ${lost.join(", ")}, so it was left alone. Make the change in Excel.`);
         saved = result;
       }
-      return { file: saved, answer: { ...describe(), ...describeReport(workbook, job, warnings) } };
+      return { file: saved, answer: { ...describe(workbook), ...describeReport(workbook, job, warnings) } };
     } finally {
       workbook.free();
     }
   });
+}
+
+function nameFigure(engine: Engine, file: Uint8Array, name: string, cells: string | null): WorkbookResult {
+  const refuse = (message: string) => new OfficeError("invalid_request", message);
+  const { bytes, format } = openArchive(file, "workbook");
+  if (format !== "xlsx") throw new OfficeError("wrong_file_type", "The workbook has to be an Excel file (.xlsx or .xlsm).");
+  const key = keyOf(name);
+  if (!key) throw refuse(`"${name}" can't be the name of a figure. Use letters or digits.`);
+  const target = cells === null ? null : parseCells(cells);
+  if (cells !== null && !target) throw refuse(`"${cells}" isn't a block of cells. Write it like Sales!B4 or 'Q1 sales'!A1:D9.`);
+  const workbook = engine.Workbook.fromBytes(bytes);
+  try {
+    if (target) {
+      workbook.calculate();
+      const reason = refuseName(workbook, key, target);
+      if (reason) throw refuse(reason);
+    } else if (!readNamedFigures(workbook).some((figure) => sameKey(figure.key, key))) throw refuse(`This workbook has no figure called ${name}.`);
+  } finally {
+    workbook.free();
+  }
+  // Read again from the new file, so that the answer is what the file really has.
+  const named = setName(bytes, key, target);
+  const written = engine.Workbook.fromBytes(named);
+  try {
+    written.calculate();
+    return { file: named, answer: { figures: readNamedFigures(written).map(describeFigure) } };
+  } finally {
+    written.free();
+  }
+}
+
+const describeFigure = ({ label, cells, content, problem }: NamedFigure) => ({
+  name: label,
+  cells: cells && addressOfCells(cells),
+  ...(problem ? { problem } : Array.isArray(content) ? { rows: content.length, firstRows: content.slice(0, 3) } : { value: content }),
+});
+
+/** An import replaces a whole sheet, and the names on it stay where they were, perhaps on another account. */
+function figuresOn(workbook: Workbook, sheet: string): object {
+  const figures = readNamedFigures(workbook).filter(({ cells }) => cells?.sheet === sheet);
+  return figures.length ? { figuresToCheck: figures.map(describeFigure) } : {};
 }
 
 const cents = (amount: number) => Math.round(amount * 100) / 100;

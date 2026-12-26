@@ -10,14 +10,14 @@ export interface Figure {
 
 /**
  * The figures of a workbook by key. A key starts with `fig_` and has only letters, digits and underscores, at most 40
- * characters, because Word uses it as the name of a bookmark.
+ * characters, because Word uses it as the name of a bookmark and Excel as the name of cells.
  */
 export type Figures = Record<string, Figure>;
 
 /** Words in a document or on a slide: typed, or taken from the workbook under a key. */
 export type Text = string | { figure: string };
 
-export const isKey = (name: string | null | undefined): name is string => !!name && /^fig_\w{1,36}$/.test(name);
+export const isKey = (name: string | null | undefined): name is string => !!name && /^fig_[\p{L}\p{N}_]{1,36}$/u.test(name);
 
 /** Turns a label such as "Operating profit" into part of a key. */
 export const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24);

@@ -1,6 +1,6 @@
 # Agentic Docs
 
-A workspace for finance work. You pick a job, budget vs actual or this year vs last year, and it opens as a real Excel workbook with a report, an inputs form and checks around it. From the report you can write a Word memo or make PowerPoint slides whose figures stay linked to the workbook. PDFs, scans and photos can be turned into rows, with every cell linked to the place it came from.
+A workspace for finance work. You pick a job, budget vs actual or this year vs last year, and it opens as a real Excel workbook with a report, an inputs form and checks around it. From the report, or from cells you name in any other workbook, you can write a Word memo or make PowerPoint slides whose figures stay linked to the workbook. PDFs, scans and photos can be turned into rows, with every cell linked to the place it came from.
 
 This is a prototype: suggestions follow fixed rules, there are no accounts, and files are saved only in the browser you use.
 
@@ -33,7 +33,7 @@ Without Docker, use Node 24 or later and pnpm: `pnpm install && pnpm build && pn
 
 Three calls make a memo or slides from a workbook and keep them up to date. They need no AI key, and the server neither stores nor logs what is in the files.
 
-The workbook has to be made for a job, with its report finished: start one in the app, run "Compare actuals with budget" and download it.
+The workbook needs figures. Either name cells in any Excel workbook, as *Figures from any workbook* below explains, or start a job in the app, run "Compare actuals with budget" and download it.
 
 ```bash
 export KEY=...   # AGENTIC_DOCS_API_KEY from .env
@@ -80,6 +80,7 @@ Word deletes the link of a figure when someone types over all of it, so a figure
 | `not_compared` | The file has formulas without a saved result, so nothing could be compared. |
 | `can_differ_from_excel` | A formula uses a function that is known to give another result than Excel without an error. |
 | `check_failed` | A check of the job failed, for example an account without a budget. |
+| `figure_left_out` | Named cells can't be used, for example because they hold an error or are empty. |
 
 A workbook downloaded from this app holds this engine's own results, so `differs_from_saved` can't find a difference from Excel in it.
 
@@ -89,7 +90,7 @@ An error has a `code` and a `message`, and never a file:
 | --- | --- |
 | 400, 401, 404 | `invalid_request`, `unauthorized`, `not_found` |
 | 413, 415 | `too_large`, `wrong_file_type` |
-| 422 | `unknown_job`, `no_report`, `unreliable_report` (an amount in the report is an error, text or empty, or two totals share a name), `no_linked_figures`, `unreadable_file`, `too_complex` |
+| 422 | `unknown_job` (no job and no named figures), `no_report`, `unreliable_report` (an amount in the report is an error, text or empty, two totals share a name, or no named figure can be used), `no_linked_figures`, `unreadable_file`, `too_complex` |
 | 500, 503 | `internal`, `busy` (try again), `access_not_configured` |
 
 Limits: 20 MB for each file, 100 MB and 5,000 parts once unpacked, 30 seconds for each request, two at a time and eight waiting. `/v1` stays compatible: new fields can appear, and anything that would break a program gets a new version.
@@ -131,6 +132,7 @@ Then ask, for example: "Compare actuals.csv with budget.xlsx in a new workbook a
 | `compare_accounts` | Builds the Variance sheet and answers with the report |
 | `read_report` | Reads the totals, marked variances, failed checks and warnings |
 | `set_cells` | Changes a comment, an input or an amount |
+| `name_figure` | Names cells in any Excel workbook, so that a memo and slides can show them. Changes nothing else in the file |
 | `create_document` | Makes a memo or slides |
 | `compare_document`, `update_document` | The same as in the API, on the file itself |
 
@@ -155,6 +157,18 @@ The workbook is the only place figures are kept. Everything else reads it or pro
 | Figure | `src/office/figures.ts` | A text, table or chart from the workbook, under a key. Documents and slides are made from figures and refreshed from them. |
 
 To compare actuals with something else, copy `src/jobs/year-on-year.ts`. Another kind of job is a `Job` from `src/jobs/job.ts`, as `src/jobs/comparison.ts` makes one. List it in `src/jobs/index.ts`.
+
+### Figures from any workbook
+
+Select cells, open Figures and give them a name. One cell becomes text with its number format, and several become a table whose first row is the heading. "Write a memo" and "Make slides" then use every named figure, after those of the report if the workbook has one.
+
+The name is an ordinary Excel name that starts with `fig_`, such as `fig_Gross_margin`. You can also add one in Excel's Name Manager, where it follows its cells when rows are added. Names keep only letters, digits and underscores, so "Gross margin %" reads "Gross margin".
+
+- A figure is one block of up to 500 rows and 20 columns on one sheet. A slide has room for 11 rows; a longer table is only in the memo.
+- Cells with an error and empty cells are left out, with the reason, instead of being written.
+- Cells on a job's Variance sheet can't be named, because comparing again can put another account there.
+
+Code: `src/lib/named-figures.ts` reads them, `src/office/names.ts` writes a name into the file without touching the rest, and `src/jobs/named-publication.ts` lays out the memo and slides.
 
 ### Documents and slides
 

@@ -3,10 +3,13 @@ import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useCallback, 
 import { type Action, AskBox } from "./AskBox.tsx";
 import { AssistantPanel, type Proposal } from "./AssistantPanel.tsx";
 import { DocumentPane, type Extracting } from "./DocumentPane.tsx";
+import { FiguresPanel } from "./FiguresPanel.tsx";
 import type { CellRef, Command, Job, Publication } from "./jobs/job.ts";
+import { PublishError, publishOpen, refuseName } from "./jobs/publish.ts";
 import { extractTables } from "./lib/api.ts";
 import { openDocument, type SourceDocument } from "./lib/document.ts";
 import type { OutputKind } from "./lib/kinds.ts";
+import { type Cells, readNamedFigures, suggestLabel } from "./lib/named-figures.ts";
 import { type ReviewCell, type ReviewColumn, type ReviewTable, reviewTable } from "./lib/review.ts";
 import { cellKey, countOverwritten, fitColumns, holdsInserted, insertTable, parseCellKey, type SourcedCells, toA1 } from "./lib/sheet.ts";
 import { address, applyEdit, type Difference, type Edit, previewEdit, readValue, setContent, sheetNamed } from "./lib/workbook.ts";
@@ -22,9 +25,10 @@ const CHECK_TINT = "#ffe9a8";
 const TOP_LEFT = { row: 0, col: 0 };
 const MOST_SUGGESTIONS = 3;
 
-export type Panel = "assistant" | "documents";
+export type Panel = "assistant" | "figures" | "documents";
 const PANELS: { id: Panel; title: string }[] = [
   { id: "assistant", title: "Assistant" },
+  { id: "figures", title: "Figures" },
   { id: "documents", title: "Documents" },
 ];
 
@@ -163,6 +167,17 @@ export function Workspace({
       }),
     };
   }, [workbook, job, revision]);
+  /** The figures people named, and why nothing can be written from the workbook yet, or null. */
+  const [figures, unpublished] = useMemo(() => {
+    if (!workbook) return [[], "The workbook is still loading."];
+    try {
+      publishOpen(workbook, fileName);
+      return [readNamedFigures(workbook), null];
+    } catch (cause) {
+      if (!(cause instanceof PublishError)) throw cause;
+      return [readNamedFigures(workbook), cause.code === "unknown_job" ? "Name a figure first. Select its cells and open Figures." : cause.message];
+    }
+  }, [workbook, fileName, revision]);
   const failedChecks = state?.checks.filter(({ passed }) => !passed) ?? [];
 
   // A proposal describes the workbook it was made from, so any later edit withdraws it.
@@ -239,12 +254,32 @@ export function Workspace({
 
   const publish = (kind: OutputKind) =>
     attempt(async () => {
-      if (!job || !state?.report) return;
-      if (state.problem) throw new Error(state.problem.message);
+      if (!workbook) return;
+      const { publication } = publishOpen(workbook, fileName);
       // The new file finds its figures again through the saved workbook.
       const id = await keep();
       if (!id) throw new Error("The workbook could not be saved, so nothing can be linked to it.");
-      onPublish(kind, job.publish(state.report), id);
+      onPublish(kind, publication, id);
+    });
+
+  const range = controller.selection ?? (activeCell && { start: activeCell, end: activeCell });
+  const [fromRow, fromCol, toRow, toCol] = range ? [Math.min(range.start.row, range.end.row), Math.min(range.start.col, range.end.col), Math.max(range.start.row, range.end.row), Math.max(range.start.col, range.end.col)] : [];
+  const sheetName = activeSheet?.name;
+  const selectedCells = useMemo(
+    (): Cells | null => (sheetName === undefined || fromRow === undefined || fromCol === undefined || toRow === undefined || toCol === undefined ? null : { sheet: sheetName, start: { row: fromRow, col: fromCol }, end: { row: toRow, col: toCol } }),
+    [sheetName, fromRow, fromCol, toRow, toCol],
+  );
+  const suggestion = useMemo(
+    () => (panel === "figures" && workbook && selectedCells ? suggestLabel(workbook, selectedCells, figures.map(({ key }) => key)) : ""),
+    [panel, workbook, selectedCells, figures],
+  );
+  const refuse = useCallback((key: string, cells: Cells) => (workbook ? refuseName(workbook, key, cells) : null), [workbook, revision]);
+
+  const nameFigure = (key: string, cells: Cells | null) =>
+    attempt(async () => {
+      const { setName } = await import("./office/names.ts");
+      await controller.transformWorkbook((bytes, activeSheetName) => ({ bytes: setName(bytes, key, cells), activeSheetName }));
+      if (cells) setTarget({ sheet: cells.sheet, ...cells.start });
     });
 
   const activeDocument = documents.find((document) => document.id === shownPage?.documentId) ?? null;
@@ -372,16 +407,12 @@ export function Workspace({
   };
 
   const views = VIEWS.filter(({ id }) => id === "sheet" || job);
-  const unpublished = state?.report ? null : "The report is empty. Compare the figures first.";
   const actions: Action[] = [
     ...(job?.commands ?? []).map((command) => ({ ...command, blocked: state?.blocked.get(command) ?? null, run: () => void propose(command) })),
     ...views.filter(({ id }) => id !== view).map((item) => ({ ...item, title: `Go to ${item.title.toLowerCase()}`, blocked: null, run: () => setView(item.id) })),
-    ...(job
-      ? [
-          { id: "memo", title: "Write a memo", detail: "A Word document with the figures of the report.", words: ["word", "docx", "letter", "summary", "document"], blocked: unpublished, run: () => void publish("document") },
-          { id: "slides", title: "Make slides", detail: "PowerPoint slides with the figures of the report.", words: ["powerpoint", "pptx", "deck", "presentation", "board"], blocked: unpublished, run: () => void publish("slides") },
-        ]
-      : []),
+    { id: "memo", title: "Write a memo", detail: "A Word document with the figures of this workbook.", words: ["word", "docx", "letter", "summary", "document"], blocked: unpublished, run: () => void publish("document") },
+    { id: "slides", title: "Make slides", detail: "PowerPoint slides with the figures of this workbook.", words: ["powerpoint", "pptx", "deck", "presentation", "board"], blocked: unpublished, run: () => void publish("slides") },
+    { id: "figures", title: "Name a figure", detail: "Use the selected cells in a memo or on slides.", words: ["link", "number", "cells", "range", "connect", "insert", "pull"], blocked: null, run: () => { setView("sheet"); setPanel("figures"); } },
     {
       id: "document",
       title: "Add figures from a document",
@@ -557,6 +588,19 @@ export function Workspace({
             onOpenChecks={() => setView("checks")}
             onOpenDocuments={() => setPanel("documents")}
             onAsk={() => setAsking(true)}
+          />
+        )}
+        {panel === "figures" && (
+          <FiguresPanel
+            figures={figures}
+            selection={selectedCells}
+            suggestion={suggestion}
+            busy={busy}
+            unpublished={unpublished}
+            refuse={refuse}
+            onName={(key, cells) => void nameFigure(key, cells)}
+            onSelect={({ sheet, start }) => showCell({ sheet, ...start })}
+            onPublish={(kind) => void publish(kind)}
           />
         )}
         {panel === "documents" && (

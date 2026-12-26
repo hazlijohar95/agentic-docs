@@ -148,7 +148,7 @@ function tableXml(key: string, rows: Rows, widths: number[]): string {
 /** Whether a column reads as amounts, which are set to the right. Empty cells don't count. */
 export function holdsNumbers(rows: Rows, column: number): boolean {
   const cells = rows.slice(1).map((row) => String(row[column] ?? "")).filter(Boolean);
-  return cells.length > 0 && cells.every((cell) => /^[+-]?[\d,.]+%?$/.test(cell));
+  return cells.length > 0 && cells.every((cell) => /^(-|[+-]?\(?(\p{Sc}|[A-Z]{2,3})? ?-?[\d,.]+%?\)?)$/u.test(cell));
 }
 
 interface Bookmark {

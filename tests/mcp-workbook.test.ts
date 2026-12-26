@@ -243,3 +243,35 @@ test("compares with last year when there is no budget", async () => {
   expect(text).toContain("worse than last year");
   expect(text).not.toMatch(/budget/i);
 });
+
+test("figures named in any workbook end up in a memo, and importing again asks to check them", async () => {
+  const plain = applyEdit(engine, new Uint8Array(readFileSync(new URL("../public/blank.xlsx", import.meta.url))), (workbook) => {
+    const sheet = workbook.getSheet(0);
+    write(sheet, 0, 0, "Headcount");
+    write(sheet, 0, 1, "=40+2");
+  });
+  // Macros would be lost if the engine saved this workbook.
+  writeFileSync(at("team.xlsm"), pack({ ...unpack(plain), "xl/vbaProject.bin": strToU8("x") }));
+  const named = await call("name_figure", { workbook: "team.xlsm", name: "Headcount", cells: "Sheet1!B1" });
+  expect(named.answer).toEqual({ saved: at("team.xlsm"), figures: [{ name: "Headcount", cells: "Sheet1!B1", value: "42" }] });
+  expect(Object.keys(unpack(new Uint8Array(readFileSync(at("team.xlsm")))))).toContain("xl/vbaProject.bin");
+
+  expect((await call("create_document", { workbook: "team.xlsm", save_as: "team.docx" })).answer).toMatchObject({ linked: 1 });
+  expect(readFigures(new Uint8Array(readFileSync(at("team.docx"))))).toEqual([["fig_Headcount", "42"]]);
+  rmSync(at("team.docx"));
+
+  const wrong: [object, string][] = [
+    [{ name: "%", cells: "Sheet1!B1" }, "can't be the name"],
+    [{ name: "Headcount", cells: "B1" }, "isn't a block of cells"],
+    [{ name: "Headcount", cells: "Other!B1" }, "no sheet called Other"],
+    [{ name: "Headcount", cells: "Sheet1!H9" }, "is empty"],
+    [{ name: "Unknown", cells: null }, "no figure called Unknown"],
+  ];
+  for (const [args, message] of wrong) expect((await call("name_figure", { workbook: "team.xlsm", ...args })).text).toContain(message);
+  expect((await call("name_figure", { workbook: "team.xlsm", name: "headcount", cells: null })).answer.figures).toEqual([]);
+
+  await call("import_accounts", { workbook: book, sheet: "Actuals", source: "actuals.csv", ...FROM_CSV });
+  await call("name_figure", { workbook: book, name: "January sales", cells: "Actuals!D2" });
+  const { answer } = await call("import_accounts", { workbook: book, sheet: "Actuals", source: "actuals.csv", ...FROM_CSV });
+  expect(answer.figuresToCheck).toEqual([{ name: "January sales", cells: "Actuals!D2", value: "100,000" }]);
+});
