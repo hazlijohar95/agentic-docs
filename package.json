@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env node_modules/vite/bin/vite.js",
     "build": "tsc && vite build",
-    "deploy": "tsc && vite build --outDir web/dist && cp -R web/public/. web/dist && cd web && cf deploy dist",
+    "deploy": "tsc && node --env-file=.env.deploy server/prepare-database.ts && cf deploy --mode cloudflare --secrets-file .env.deploy",
     "start": "node --env-file-if-exists=.env server/index.ts",
     "typecheck": "tsc",
     "test": "vitest run --dir tests"
@@ -34,6 +34,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
     "@electric-sql/pglite": "^0.6.4",
     "@electric-sql/pglite-socket": "^0.3.5",
     "@modelcontextprotocol/client": "2.6.0",

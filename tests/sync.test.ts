@@ -5,8 +5,10 @@ import { IDBFactory } from "fake-indexeddb";
 import { strToU8, zipSync } from "fflate";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { ServerInfo } from "../shared/account.ts";
-import { type Accounts, type AccountSettings, createAccounts, readAccounts } from "../server/accounts.ts";
+import { type Accounts, type AccountSettings, createAccounts } from "../server/accounts.ts";
 import { createApp } from "../server/app.ts";
+import { readAccounts } from "../server/read-accounts.ts";
+import worker from "../server/worker.ts";
 import type { SavedOutput, SavedWorkbook } from "../src/lib/saved.ts";
 import type { Remote } from "../src/lib/sync.ts";
 
@@ -30,7 +32,10 @@ afterAll(async () => {
   await server.stop();
   await database.close();
 });
-beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
+beforeEach(async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await database.query("delete from limits");
+});
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -40,7 +45,7 @@ const ask = vi.fn(async () => ({ text: "Hi", calls: [], raw: null }));
 const newApp = (options: Partial<AccountSettings> = {}) => createApp({ key: "k".repeat(24), accounts: Object.assign(Object.create(accounts) as Accounts, options), model: { ask, recipient: "Test" } });
 
 /** A browser of its own: files, cookies and a copy of the app's modules. */
-async function openBrowser(app = newApp()) {
+async function openBrowser(app: { request: (url: string, init?: RequestInit) => Response | Promise<Response> } = newApp()) {
   const storage = new IDBFactory();
   const cookies = new Map<string, string>();
   let isOnline = true;
@@ -434,7 +439,7 @@ test("a file that can't be read doesn't stop the others", async () => {
 });
 
 test("nobody can use up someone else's codes", async () => {
-  const app = newApp({ isBehindProxy: true } as Partial<AccountSettings>);
+  const app = newApp({ visitorHeader: "X-Forwarded-For" });
   const from = (visitor: string, path: string, body: object) =>
     app.request(`${URL_BASE}/api/account/${path}`, { method: "POST", body: JSON.stringify(body), headers: { Origin: URL_BASE, "Content-Type": "application/json", "X-Forwarded-For": visitor } });
   const email = newEmail();
@@ -447,4 +452,30 @@ test("nobody can use up someone else's codes", async () => {
   for (let time = 0; time < 21; time += 1) tried.push((await from("6.6.6.6", "session", { email: "x@example.com", code: "12345678" })).status);
   expect([tried[19], tried[20]]).toEqual([401, 429]);
   expect((await from("1.1.1.1", "session", { email, code: codes.get(email) })).status).toBe(200);
+});
+
+test("the Worker signs people in and keeps their files, up to its own size", async () => {
+  const closing: Promise<unknown>[] = [];
+  const sent: { to: string; text: string }[] = [];
+  const env = { DATABASE_URL: settings.databaseUrl, AUTH_SECRET: settings.secret, ALLOWED_EMAILS: "@acme.com", MAIL_FROM: "docs@example.com", EMAIL: { send: async (message: { to: string; text: string }) => sent.push(message) } };
+  const browser = await openBrowser({ request: (url: string, init?: RequestInit) => worker.fetch(new Request(url, init), env, { waitUntil: (work) => void closing.push(work) }) });
+  expect(await browser.info()).toEqual({ recipient: null, accounts: true, user: null });
+  await expect(browser.account(({ askForCode }) => askForCode("a@example.com"))).rejects.toThrow("can't have an account here");
+
+  const email = "worker@acme.com";
+  await browser.account(({ askForCode }) => askForCode(email));
+  expect(sent.map(({ to }) => to)).toEqual([email]);
+  await browser.account(({ signIn }) => signIn(email, /\d{8}/.exec(sent[0]!.text)![0]));
+  expect((await browser.info()).user?.email).toBe(email);
+
+  const id = crypto.randomUUID();
+  // More than one piece, with an uneven end.
+  const bytes = new Uint8Array(9_000_001).map((_, index) => (index * 31) % 251);
+  await browser.account(async ({ accountFiles }) => {
+    expect(await accountFiles.save(id, 0, bytes)).toBe(1);
+    const loaded = await accountFiles.load(id);
+    expect([loaded.version, Buffer.compare(loaded.bytes, bytes)]).toEqual([1, 0]);
+    await expect(accountFiles.save(crypto.randomUUID(), 0, new Uint8Array(21 * 1024 * 1024))).rejects.toThrow("too large");
+  });
+  await Promise.all(closing);
 });

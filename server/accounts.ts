@@ -1,15 +1,15 @@
+import { createHmac } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { emailOTP } from "better-auth/plugins/email-otp";
-import { createTransport } from "nodemailer";
 import { Pool } from "pg";
-import { z } from "zod";
-import type { RemoteFile } from "../shared/account.ts";
+import { MAX_SYNC_BYTES, type RemoteFile } from "../shared/account.ts";
 
 const DAY = 24 * 60 * 60;
 /** Everything one account can keep. */
 const MOST_BYTES = 1024 ** 3;
+const PIECE_BYTES = 4 * 1024 ** 2;
 const CODE_MINUTES = 5;
 
 export interface AccountSettings {
@@ -22,8 +22,10 @@ export interface AccountSettings {
   allowed?: string[];
   /** Requests to the server's AI per account and day. */
   aiLimit?: number;
-  /** Whether a reverse proxy adds the address of the visitor. */
-  isBehindProxy?: boolean;
+  /** The header in which a proxy adds the address of the visitor. Without a proxy visitors could make it up. */
+  visitorHeader?: string;
+  /** The largest file, with its documents. */
+  fileLimit?: number;
 }
 
 export interface User {
@@ -50,12 +52,33 @@ const TABLES = `
     requests integer not null,
     primary key (user_id, day)
   );
+  create table if not exists limits (
+    key text primary key,
+    used integer not null,
+    until timestamptz not null
+  );
 `;
 
-export type Accounts = Awaited<ReturnType<typeof createAccounts>>;
+/** Addresses and domains from a setting, separated by commas or spaces. */
+export const readAllowed = (setting = ""): string[] => setting.toLowerCase().split(/[\s,]+/).filter(Boolean);
+
+/** The email with a code. */
+export const codeEmail = (code: string) => ({
+  subject: `${code} is your code for Agentic Docs`,
+  text: `Your code for Agentic Docs is ${code}. It works for ${CODE_MINUTES} minutes.\n\nIf you didn't ask for it, you can ignore this email.\n`,
+});
+
+export type Accounts = ReturnType<typeof openAccounts>;
+
+/** Opens the accounts, and makes or updates the tables first. */
+export async function createAccounts(settings: AccountSettings): Promise<Accounts> {
+  const accounts = openAccounts(settings);
+  await accounts.prepare();
+  return accounts;
+}
 
 /** Accounts and the files in them, in one Postgres database. People sign in with a code by email, so there are no passwords to keep. */
-export async function createAccounts({ databaseUrl, appUrl, secret, sendCode, allowed = [], aiLimit = 200, isBehindProxy = false }: AccountSettings) {
+export function openAccounts({ databaseUrl, appUrl, secret, sendCode, allowed = [], aiLimit = 200, visitorHeader, fileLimit = MAX_SYNC_BYTES }: AccountSettings) {
   const database = new Pool({ connectionString: databaseUrl });
   // Without a listener, a lost connection that nobody is using would stop the server.
   database.on("error", (error) => console.error("The database connection was lost.", error));
@@ -71,12 +94,26 @@ export async function createAccounts({ databaseUrl, appUrl, secret, sendCode, al
     telemetry: { enabled: false },
     plugins: [emailOTP({ otpLength: 8, expiresIn: CODE_MINUTES * 60, storeOTP: "hashed", sendVerificationOTP: ({ email, otp }) => sendCode(email, otp) })],
   });
-  await (await getMigrations(auth.options)).runMigrations();
-  await database.query(TABLES);
 
   return {
-    isBehindProxy,
+    visitorHeader,
     aiLimit,
+    fileLimit,
+
+    async prepare(): Promise<void> {
+      await (await getMigrations(auth.options)).runMigrations();
+      await database.query(TABLES);
+    },
+
+    /** Counts one more use of `key`, and tells whether it is within what an hour allows. A key can hold an address, so only its hash is kept. */
+    async isWithin(most: number, key: string): Promise<boolean> {
+      await database.query("delete from limits where until <= now()");
+      const { rows } = await database.query<{ used: number }>(
+        "insert into limits values ($1, 1, now() + interval '1 hour') on conflict (key) do update set used = limits.used + 1 returning used",
+        [createHmac("sha256", secret).update(key).digest("base64url")],
+      );
+      return (rows[0]?.used ?? 0) <= most;
+    },
 
     allows: (email: string) => !allowed.length || allowed.some((entry) => (entry.startsWith("@") ? email.endsWith(entry) : email === entry)),
 
@@ -119,9 +156,19 @@ export async function createAccounts({ databaseUrl, appUrl, secret, sendCode, al
       return (await database.query<RemoteFile>("select id, version, content is null as deleted from files where user_id = $1", [user.id])).rows;
     },
 
-    async loadFile(user: User, id: string): Promise<{ version: number; content: Buffer } | null> {
-      const { rows } = await database.query<{ version: number; content: Buffer }>("select version, content from files where user_id = $1 and id = $2 and content is not null", [user.id, id]);
-      return rows[0] ?? null;
+    /** Reads a piece at a time, because the driver gets each one as text of twice its size. */
+    async loadFile(user: User, id: string): Promise<{ version: number; content: Uint8Array<ArrayBuffer> } | null> {
+      const { rows } = await database.query<{ version: number; size: number }>("select version, octet_length(content) as size from files where user_id = $1 and id = $2 and content is not null", [user.id, id]);
+      if (!rows[0]) return null;
+      const { version, size } = rows[0];
+      const content = new Uint8Array(size);
+      for (let at = 0; at < size; at += PIECE_BYTES) {
+        const { rows: pieces } = await database.query<{ piece: Buffer }>("select substring(content from $4::integer for $5::integer) as piece from files where user_id = $1 and id = $2 and version = $3 and content is not null", [user.id, id, version, at + 1, PIECE_BYTES]);
+        // Another device saved it in the meantime.
+        if (!pieces[0]) return this.loadFile(user, id);
+        content.set(pieces[0].piece, at);
+      }
+      return { version, content };
     },
 
     /** Replaces version `base`, which is 0 for a new file. Null deletes it. Returns the new version. */
@@ -141,51 +188,5 @@ export async function createAccounts({ databaseUrl, appUrl, secret, sendCode, al
     },
 
     close: () => database.end(),
-  };
-}
-
-const Environment = z.object({
-  DATABASE_URL: z.string().min(1),
-  APP_URL: z.url({ protocol: /^https?$/ }),
-  AUTH_SECRET: z.string().min(32),
-});
-
-/** Accounts as the environment sets them up, or null without a database. */
-export async function readAccounts(env: NodeJS.ProcessEnv = process.env): Promise<Accounts | null> {
-  if (!env.DATABASE_URL?.trim()) return null;
-  const parsed = Environment.safeParse(env);
-  if (!parsed.success) throw new Error("With DATABASE_URL, accounts also need APP_URL, the address where people open the app such as https://docs.example.com, and AUTH_SECRET with at least 32 characters. `openssl rand -hex 32` makes one.");
-  const { DATABASE_URL: databaseUrl, APP_URL: appUrl, AUTH_SECRET: secret } = parsed.data;
-  const aiLimit = env.AI_DAILY_LIMIT?.trim() ? Number(env.AI_DAILY_LIMIT) : undefined;
-  if (aiLimit !== undefined && !(Number.isInteger(aiLimit) && aiLimit >= 0)) throw new Error("AI_DAILY_LIMIT has to be a whole number.");
-  return createAccounts({
-    databaseUrl,
-    appUrl,
-    secret,
-    sendCode: await readMail(env, appUrl),
-    allowed: (env.ALLOWED_EMAILS ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean),
-    ...(aiLimit !== undefined && { aiLimit }),
-    isBehindProxy: env.TRUST_PROXY === "1",
-  });
-}
-
-/** Any mail server will do. On this computer the log is enough. */
-async function readMail({ SMTP_URL, MAIL_FROM }: NodeJS.ProcessEnv, appUrl: string): Promise<AccountSettings["sendCode"]> {
-  if (!SMTP_URL?.trim()) {
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(appUrl).hostname)) throw new Error("People sign in with a code by email, so set SMTP_URL, such as smtps://user:password@mail.example.com, and MAIL_FROM.");
-    return async (email, code) => console.log(`The code for ${email} is ${code}. Set SMTP_URL to send it by email.`);
-  }
-  if (!MAIL_FROM?.trim()) throw new Error("With SMTP_URL, set MAIL_FROM to the address that the codes come from.");
-  const mail = createTransport(SMTP_URL);
-  await mail.verify().catch((error: unknown) => {
-    throw new Error(`The mail server in SMTP_URL doesn't answer or refuses the sign-in: ${error instanceof Error ? error.message : error}`);
-  });
-  return async (email, code) => {
-    await mail.sendMail({
-      from: MAIL_FROM,
-      to: email,
-      subject: `${code} is your code for Agentic Docs`,
-      text: `Your code for Agentic Docs is ${code}. It works for ${CODE_MINUTES} minutes.\n\nIf you didn't ask for it, you can ignore this email.\n`,
-    });
   };
 }

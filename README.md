@@ -61,15 +61,23 @@ docker compose up -d
 
 Files are stored as they are, not encrypted, so whoever runs the server or its database can read them. An account holds up to 1 GB, and one file with its documents up to 64 MB.
 
-### Without a server
+### On Cloudflare
 
-The app also works as plain files, without accounts, the API or a model for everyone. Files stay in the browser, and people bring their own AI key or a model on their computer. `web/` puts it on Cloudflare that way. Set your own account and domain in `web/cloudflare.config.ts`, then:
+The app can also run on Cloudflare Workers with accounts, as https://app.flightworkly.com does. People bring their own AI key or a model on their computer there, a file with its documents can be up to 20 MB, and there is no `/v1`. You need the Workers Paid plan to email everyone, a domain with Email Sending turned on, and any Postgres that Cloudflare can reach.
+
+Set your own account, domain, sender and region in `cloudflare.config.ts`. Put the secrets in `.env.deploy`, which git ignores:
 
 ```bash
-pnpm run deploy
+DATABASE_URL=postgres://...    # with sslmode=verify-full
+AUTH_SECRET=...                # openssl rand -hex 32
+ALLOWED_EMAILS=you@example.com # who can have an account. Empty for everyone
 ```
 
-On another host, run `pnpm build`, copy what is in `web/public` into `dist`, and serve that folder over HTTPS. `api/server` in it tells the app that there is no server, and `_headers` has the security headers, which hosts other than Cloudflare may want in another form.
+```bash
+pnpm run deploy   # makes or updates the tables, then builds and publishes
+```
+
+To try it on your own computer, put the same three in `.env.cloudflare` with another database, run `node --env-file=.env.cloudflare server/prepare-database.ts` and then `pnpm exec cf dev --mode cloudflare`. Emails are then only written to the log.
 
 ## API
 
