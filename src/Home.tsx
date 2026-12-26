@@ -56,7 +56,7 @@ export function Home({ open, onStart, onBlank, onDocument, onBlankOutput, onOpen
           <button type="button" className="card" onClick={onDocument}>
             <strong>Tables from a document</strong>
             <span>Turn a PDF, scan or photo into rows, each linked to its source.</span>
-            <span className="card-note">Uses Claude to read the file</span>
+            <span className="card-note">Uses AI to read the file</span>
           </button>
         </div>
 

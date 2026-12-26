@@ -15,13 +15,15 @@ interface Props {
   page: number;
   highlight: ReviewCell | null;
   extracting: Extracting | null;
+  /** Who gets the file when it is extracted. */
+  recipient: string;
   onOpen: (files: File[]) => void;
   onActivate: (document: SourceDocument) => void;
   onPage: (page: number) => void;
   onExtract: (instructions: string) => void;
 }
 
-export function DocumentPane({ documents, active, page, highlight, extracting, onOpen, onActivate, onPage, onExtract }: Props) {
+export function DocumentPane({ documents, active, page, highlight, extracting, recipient, onOpen, onActivate, onPage, onExtract }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const [instructions, setInstructions] = useState("");
   const choose = () => picker.current?.click();
@@ -105,7 +107,7 @@ export function DocumentPane({ documents, active, page, highlight, extracting, o
               </>
             )}
           </form>
-          <p className="fine-print">Extracting sends this file to Anthropic.</p>
+          <p className="fine-print">Extracting sends this file to {recipient}.</p>
         </>
       )}
     </section>

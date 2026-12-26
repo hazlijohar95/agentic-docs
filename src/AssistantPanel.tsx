@@ -1,32 +1,143 @@
+import { useEffect, useRef, useState } from "react";
+import type { ModelSettings } from "./ai/settings.ts";
 import type { Check, Command } from "./jobs/job.ts";
+import type { Operation } from "./jobs/operations.ts";
 import type { CellChange } from "./lib/workbook.ts";
+import { ModelForm } from "./ModelForm.tsx";
+import type { Assistant } from "./useAssistant.ts";
 
 const SHOWN_ROWS = 8;
 
+/** A change that waits for a yes. */
 export interface Proposal {
-  command: Command;
+  title: string;
+  detail: string | null;
+  operations: Operation[];
+  by: "person" | "program";
+  /** The operations in words. */
+  steps: string[];
   changes: CellChange[];
 }
 
+/** Whether applying does anything. A new format, sheet, row or name changes no cell's content. */
+const doesSomething = ({ operations, changes }: Proposal) => changes.length > 0 || operations.some((operation) => operation.do !== "write" && operation.do !== "run_command");
+
 interface Props {
+  assistant: Assistant;
+  settings: ModelSettings;
+  /** Who gets the questions. */
+  recipient: string;
   suggestions: Command[];
   failedChecks: Check[];
   proposal: Proposal | null;
   busy: boolean;
+  onSettings: (settings: ModelSettings) => void;
   onPropose: (command: Command) => void;
   onApply: () => void;
   onCancel: () => void;
+  onStop: () => void;
   onOpenChecks: () => void;
   onOpenDocuments: () => void;
-  onAsk: () => void;
+  onSearch: () => void;
 }
 
-/** Suggests the next step and shows exactly what it would change before anything is written. */
+/** Suggests the next step, answers questions, and shows exactly what a change does before anything is written. */
 export function AssistantPanel(props: Props) {
-  const { suggestions, failedChecks, proposal, busy } = props;
-  if (proposal) return <ProposalView {...props} proposal={proposal} />;
+  const { assistant, settings, proposal } = props;
+  const { entries, writing, isRunning, error } = assistant;
+  const [choosing, setChoosing] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [entries, writing, proposal, error]);
+
+  if (choosing) {
+    return (
+      <ModelForm
+        settings={settings}
+        onClose={() => setChoosing(false)}
+        onSave={(next) => {
+          props.onSettings(next);
+          setChoosing(false);
+        }}
+      />
+    );
+  }
+  const isEmpty = !entries.length && !error;
   return (
-    <section className="assistant" aria-label="Assistant">
+    <section className="assistant has-composer" aria-label="Assistant">
+      <div className="assistant-scroll">
+        {isEmpty && !proposal && <Suggestions {...props} />}
+        {!isEmpty && (
+          <button type="button" className="link" onClick={() => { props.onStop(); assistant.clear(); }}>
+            New conversation
+          </button>
+        )}
+        <div className="entries" role="log">
+          {entries.map(({ from, text }, index) => (
+            <p key={index} className={`entry is-${from}`}>
+              {text}
+            </p>
+          ))}
+        </div>
+        {writing && <p className="entry is-assistant">{writing}</p>}
+        {isRunning && !writing && !proposal && (
+          <p className="extract-status" role="status">
+            <span className="spinner" /> Working
+          </p>
+        )}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+        {proposal && <ProposalView proposal={proposal} busy={props.busy} onApply={props.onApply} onCancel={props.onCancel} />}
+        <div ref={end} />
+      </div>
+      <form
+        className="composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          assistant.ask(assistant.question);
+        }}
+      >
+        <textarea
+          rows={3}
+          value={assistant.question}
+          aria-label="Ask about this workbook"
+          placeholder="Ask about this workbook, or say what to change"
+          onChange={(event) => assistant.setQuestion(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            assistant.ask(assistant.question);
+          }}
+        />
+        <div className="composer-row">
+          <p className="muted">
+            Your question and the cells it reads go to {props.recipient}.{" "}
+            <button type="button" className="link" disabled={isRunning} onClick={() => setChoosing(true)}>
+              Change model
+            </button>
+          </p>
+          {isRunning ? (
+            <button type="button" className="button" onClick={props.onStop}>
+              Stop
+            </button>
+          ) : (
+            <button type="submit" className="button button-primary" disabled={!assistant.question.trim()}>
+              Send
+            </button>
+          )}
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function Suggestions({ suggestions, failedChecks, busy, ...props }: Props) {
+  return (
+    <>
       <h2>Next step</h2>
       {suggestions.map((command) => (
         <button key={command.id} type="button" className="card" disabled={busy} onClick={() => props.onPropose(command)}>
@@ -34,12 +145,12 @@ export function AssistantPanel(props: Props) {
           <span>{command.detail}</span>
         </button>
       ))}
-      {!suggestions.length && failedChecks.length > 0 && (
+      {!suggestions.length && failedChecks[0] && (
         <button type="button" className="card" onClick={props.onOpenChecks}>
           <strong>
             {failedChecks.length} {failedChecks.length === 1 ? "check needs" : "checks need"} attention
           </strong>
-          <span>{failedChecks[0]!.detail}</span>
+          <span>{failedChecks[0].detail}</span>
         </button>
       )}
       {!suggestions.length && !failedChecks.length && (
@@ -48,20 +159,28 @@ export function AssistantPanel(props: Props) {
           <span>Turn a PDF, scan or photo into rows in this workbook.</span>
         </button>
       )}
-      <button type="button" className="link" onClick={props.onAsk}>
+      <button type="button" className="link" onClick={props.onSearch}>
         See everything you can do
       </button>
-    </section>
+    </>
   );
 }
 
-function ProposalView({ proposal: { command, changes }, busy, onApply, onCancel }: Props & { proposal: Proposal }) {
+function ProposalView({ proposal, busy, onApply, onCancel }: { proposal: Proposal; busy: boolean; onApply: () => void; onCancel: () => void }) {
+  const { title, detail, by, steps, changes } = proposal;
   const rows = groupByRow(changes);
   const sheets = [...new Set(changes.map(({ sheet }) => sheet))].join(", ");
   return (
-    <section className="assistant" aria-label="Proposed change">
-      <h2>{command.title}</h2>
-      <p>{command.detail}</p>
+    <section className="proposal" aria-label="Proposed change">
+      <h2>{title}</h2>
+      {detail && <p>{detail}</p>}
+      {by === "program" && (
+        <ol className="steps">
+          {steps.map((step, index) => (
+            <li key={index}>{step}</li>
+          ))}
+        </ol>
+      )}
       {changes.length ? (
         <>
           <p>
@@ -87,10 +206,10 @@ function ProposalView({ proposal: { command, changes }, busy, onApply, onCancel 
           {rows.length > SHOWN_ROWS && <p className="muted">and {rows.length - SHOWN_ROWS} more rows</p>}
         </>
       ) : (
-        <p>This would change nothing.</p>
+        <p>{doesSomething(proposal) ? "No cell shows something else afterwards. Nothing is written until you apply it." : "This would change nothing."}</p>
       )}
       <div className="actions">
-        <button type="button" className="button button-primary" disabled={busy || !changes.length} onClick={onApply}>
+        <button type="button" className="button button-primary" disabled={busy || !doesSomething(proposal)} onClick={onApply}>
           Apply
         </button>
         <button type="button" className="button" onClick={onCancel}>

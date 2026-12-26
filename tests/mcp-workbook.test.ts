@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { initWasm } from "@extend-ai/react-xlsx/vanilla";
-import { strToU8 } from "fflate";
+import { strFromU8, strToU8 } from "fflate";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { applyEdit, type Engine, write } from "../src/lib/workbook.ts";
 import { readFigures } from "../src/office/document.ts";
@@ -80,6 +80,9 @@ beforeEach(async () => {
   await call("start_comparison", { against: "budget", save_as: book, company: "Example Trading", period: "January and February 2026", currency: "MYR" });
 });
 
+const set = (at: string, value: string | number) => ({ do: "write", at, rows: [[value]] });
+const name = (label: string, cells: string | null) => ({ do: "name_figure", name: label, cells });
+
 test("goes from an export to a memo without opening the app", async () => {
   const seen = await call("read_spreadsheet", { file: "actuals.csv" });
   expect(seen.answer).toMatchObject({ sheets: [{ name: "CSV", rows: 13, columns: 6 }], nextRow: null });
@@ -107,7 +110,7 @@ test("goes from an export to a memo without opening the app", async () => {
   expect(compared.failedChecks.map(({ title }: { title: string }) => title)).toEqual(["Every marked variance is explained"]);
   expect(compared.warnings).toEqual([]);
 
-  const commented = (await call("set_cells", { workbook: book, cells: [{ cell: "Variance!I5", value: "A trade fair moved to February." }] })).answer;
+  const commented = (await call("change_workbook", { workbook: book, operations: [set("Variance!I5", "A trade fair moved to February.")] })).answer;
   expect(commented).toMatchObject({ changed: [{ cell: "Variance!I5", before: null, after: "A trade fair moved to February." }], failedChecks: [] });
 
   const created = await call("create_document", { workbook: book, save_as: "memo.docx" });
@@ -126,7 +129,7 @@ test("importing again after comparing covers the new accounts and keeps comments
   const names = PERIODS.map(({ name }) => name);
   for (const sheet of ["Actuals", "Budget"]) await call("write_accounts", { workbook: book, sheet, periods: names, accounts: BUDGET.map((line) => ({ ...line, amounts: sheet === "Actuals" ? [50_000, 90_000] : line.amounts })) });
   await call("compare_accounts", { workbook: book });
-  await call("set_cells", { workbook: book, cells: [{ cell: "Variance!I5", value: "Known." }] });
+  await call("change_workbook", { workbook: book, operations: [set("Variance!I5", "Known.")] });
   const { answer } = await call("import_accounts", { workbook: book, sheet: "Actuals", source: "actuals.csv", ...FROM_CSV });
   expect(answer.report.totals[2]).toMatchObject({ actual: 75_500.5 });
   expect(answer.report.marked).toMatchObject([{ label: "Marketing", comment: "Known." }]);
@@ -188,26 +191,32 @@ test("cells keep their formulas and their kind of content", async () => {
   for (const sheet of ["Actuals", "Budget"]) await call("write_accounts", { workbook: book, sheet, periods: ["Jan 2026", "Feb 2026"], accounts: BUDGET });
   await call("compare_accounts", { workbook: book });
   const wrong: [string, string | number, string][] = [
-    ["Variance!D2", 5, "it has a formula"],
-    ["Variance!I2", "=1+1", "formulas can't be written"],
+    ["Variance!D2", 5, "has a formula"],
+    ["Variance!I2", "=1+1", "formulas can't be written there"],
     ["Actuals!D2", "5", "needs a number"],
-    ["Actuals!C2", "Income", "the type is one of"],
+    ["Actuals!C2", "Income", "needs one of these types"],
     ["Inputs!B6", -1, "zero or more"],
-    ["Nowhere!A1", 1, "isn't a cell in this workbook"],
+    ["Nowhere!A1", 1, "no sheet called Nowhere"],
   ];
   // The first cell is fine, so this also shows that nothing is half done.
-  for (const [cell, value, message] of wrong) expect(await refusal("set_cells", { workbook: book, cells: [{ cell: "Inputs!B3", value: "Changed" }, { cell, value }] })).toContain(message);
-  const { answer } = await call("set_cells", { workbook: book, cells: [{ cell: "Actuals!D2", value: 150_000 }] });
-  expect(answer.changed).toEqual([{ cell: "Actuals!D2", before: 110_000, after: 150_000 }]);
+  for (const [cell, value, message] of wrong) expect(await refusal("change_workbook", { workbook: book, operations: [set("Inputs!B3", "Changed"), set(cell, value)] })).toContain(message);
+  const { answer } = await call("change_workbook", { workbook: book, operations: [set("Actuals!D2", 150_000)] });
+  expect(answer.changed).toEqual(expect.arrayContaining([{ cell: "Actuals!D2", before: 110_000, after: 150_000 }, { cell: "Variance!F2", before: 0, after: 40_000 }]));
   expect(answer.report.marked).toMatchObject([{ label: "Sales, net", variance: 40_000 }]);
 });
 
 test("a workbook with something that can't be kept is left alone", async () => {
   const parts = unpack(new Uint8Array(readFileSync(at(book))));
   writeFileSync(at(book), pack({ ...parts, "xl/threadedComments/threadedComment1.xml": strToU8("<x/>"), "xl/vbaProject.bin": strToU8("x") }));
-  expect(await refusal("set_cells", { workbook: book, cells: [{ cell: "Inputs!B3", value: "Changed" }] })).toContain("would lose its comment threads, macros");
-  writeFileSync(at("book.xlsm"), readFileSync(at(book)));
-  expect((await call("compare_accounts", { workbook: "book.xlsm" })).text).toContain("Only an .xlsx workbook");
+  expect(await refusal("change_workbook", { workbook: book, operations: [set("Inputs!B3", "Changed")] })).toContain("would lose its comment threads, macros");
+  // Rows change in the file itself, so nothing gets lost.
+  await call("change_workbook", { workbook: book, operations: [{ do: "insert", lines: "Actuals!4:5" }] });
+  expect(Object.keys(unpack(new Uint8Array(readFileSync(at(book)))))).toEqual(expect.arrayContaining(["xl/vbaProject.bin", "xl/threadedComments/threadedComment1.xml"]));
+  const types = strFromU8(parts["[Content_Types].xml"]!).replace("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", "application/vnd.ms-excel.sheet.macroEnabled.main+xml");
+  writeFileSync(at("book.xlsm"), pack({ ...parts, "[Content_Types].xml": strToU8(types) }));
+  expect(await refusal("change_workbook", { workbook: "book.xlsm", operations: [set("Inputs!B3", "Changed")] })).toMatch(/would lose its .*macro/);
+  expect((await call("change_workbook", { workbook: "book.xlsm", operations: [{ do: "delete", lines: "Actuals!4:4" }] })).isError).toBe(false);
+  expect((await call("compare_accounts", { workbook: "old.xls" })).text).toContain("Only an .xlsx or .xlsm workbook");
   writeFileSync(at("other.xlsx"), readFileSync(new URL("../public/blank.xlsx", import.meta.url)));
   expect((await call("read_report", { workbook: "other.xlsx" })).text).toContain("wasn't made here");
 });
@@ -236,7 +245,7 @@ test("compares with last year when there is no budget", async () => {
   const { answer } = await call("compare_accounts", { workbook: yearly });
   expect(answer.report.totals.at(-1)).toEqual({ label: "Operating profit", actual: 75_500.5, "last year": 100_000, variance: -24_499.5 });
   expect(answer.failedChecks.map(({ title }: { title: string }) => title)).toEqual(["Every marked variance is explained"]);
-  const changed = await call("set_cells", { workbook: yearly, cells: [{ cell: "Last year!D2", value: 111_000 }] });
+  const changed = await call("change_workbook", { workbook: yearly, operations: [set("Last year!D2", 111_000)] });
   expect(changed.answer.report.totals[0]).toMatchObject({ "last year": 241_000 });
   expect((await call("create_document", { workbook: yearly, save_as: "yearly.docx" })).isError).toBe(false);
   const text = JSON.stringify(readFigures(new Uint8Array(readFileSync(at("yearly.docx")))));
@@ -252,8 +261,8 @@ test("figures named in any workbook end up in a memo, and importing again asks t
   });
   // Macros would be lost if the engine saved this workbook.
   writeFileSync(at("team.xlsm"), pack({ ...unpack(plain), "xl/vbaProject.bin": strToU8("x") }));
-  const named = await call("name_figure", { workbook: "team.xlsm", name: "Headcount", cells: "Sheet1!B1" });
-  expect(named.answer).toEqual({ saved: at("team.xlsm"), figures: [{ name: "Headcount", cells: "Sheet1!B1", value: "42" }] });
+  const named = await call("change_workbook", { workbook: "team.xlsm", operations: [name("Headcount", "Sheet1!B1")] });
+  expect(named.answer).toEqual({ saved: at("team.xlsm"), changed: [], warnings: [], figures: [{ name: "Headcount", cells: "Sheet1!B1", value: "42" }] });
   expect(Object.keys(unpack(new Uint8Array(readFileSync(at("team.xlsm")))))).toContain("xl/vbaProject.bin");
 
   expect((await call("create_document", { workbook: "team.xlsm", save_as: "team.docx" })).answer).toMatchObject({ linked: 1 });
@@ -261,17 +270,17 @@ test("figures named in any workbook end up in a memo, and importing again asks t
   rmSync(at("team.docx"));
 
   const wrong: [object, string][] = [
-    [{ name: "%", cells: "Sheet1!B1" }, "can't be the name"],
-    [{ name: "Headcount", cells: "B1" }, "isn't a block of cells"],
-    [{ name: "Headcount", cells: "Other!B1" }, "no sheet called Other"],
-    [{ name: "Headcount", cells: "Sheet1!H9" }, "is empty"],
-    [{ name: "Unknown", cells: null }, "no figure called Unknown"],
+    [name("%", "Sheet1!B1"), "can't be the name"],
+    [name("Headcount", "B1"), "isn't a block of cells"],
+    [name("Headcount", "Other!B1"), "no sheet called Other"],
+    [name("Headcount", "Sheet1!H9"), "is empty"],
+    [name("Unknown", null), "no figure called Unknown"],
   ];
-  for (const [args, message] of wrong) expect((await call("name_figure", { workbook: "team.xlsm", ...args })).text).toContain(message);
-  expect((await call("name_figure", { workbook: "team.xlsm", name: "headcount", cells: null })).answer.figures).toEqual([]);
+  for (const [operation, message] of wrong) expect((await call("change_workbook", { workbook: "team.xlsm", operations: [operation] })).text).toContain(message);
+  expect((await call("change_workbook", { workbook: "team.xlsm", operations: [name("headcount", null)] })).answer.figures).toEqual([]);
 
   await call("import_accounts", { workbook: book, sheet: "Actuals", source: "actuals.csv", ...FROM_CSV });
-  await call("name_figure", { workbook: book, name: "January sales", cells: "Actuals!D2" });
+  await call("change_workbook", { workbook: book, operations: [name("January sales", "Actuals!D2")] });
   const { answer } = await call("import_accounts", { workbook: book, sheet: "Actuals", source: "actuals.csv", ...FROM_CSV });
   expect(answer.figuresToCheck).toEqual([{ name: "January sales", cells: "Actuals!D2", value: "100,000" }]);
 });

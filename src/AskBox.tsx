@@ -9,13 +9,23 @@ export interface Action extends Searchable {
   run: () => void;
 }
 
-/** One box to find every feature by name or by describing it. */
-export function AskBox({ actions, onClose }: { actions: Action[]; onClose: () => void }) {
+interface Props {
+  actions: Action[];
+  /** Sends what was typed to the assistant. */
+  onAsk: (question: string) => void;
+  /** The reason it can't be sent now, or null. */
+  askBlocked: string | null;
+  onClose: () => void;
+}
+
+/** One box to find every feature by name or by describing it, or to ask the assistant. */
+export function AskBox({ actions, onAsk, askBlocked, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState(0);
   // What can run comes first, so that Enter always does something when it can.
   const found = search(actions, query).sort((a, b) => Number(!!a.blocked) - Number(!!b.blocked));
+  if (query.trim()) found.push({ id: "ask-assistant", title: "Ask the assistant", detail: query.trim(), words: [], blocked: askBlocked, run: () => onAsk(query) });
   const active = found[Math.min(position, found.length - 1)];
 
   useEffect(() => dialog.current?.showModal(), []);
@@ -69,7 +79,6 @@ export function AskBox({ actions, onClose }: { actions: Action[]; onClose: () =>
           </li>
         ))}
       </ul>
-      {!found.length && <p className="ask-empty">No feature matches. Open questions need the AI assistant, which isn't connected yet.</p>}
     </dialog>
   );
 }

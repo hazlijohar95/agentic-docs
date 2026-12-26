@@ -33,6 +33,7 @@ interface Answer {
   linked?: number;
   differences?: Change[];
   updated?: Change[];
+  changed?: { cell: string; before: unknown; after: unknown }[];
   kept?: Change[];
   warnings?: { code: string; message: string; cells: string[] }[];
 }
@@ -208,6 +209,18 @@ test("files that are damaged, of another type or without links are refused", asy
   expect(json.status).toBe(400);
 });
 
+test("changes any workbook and says what became different", async () => {
+  const operations = [{ do: "write", at: "Actuals!D2", rows: [[500_000]] }, { do: "insert", lines: "Actuals!3:3" }];
+  const answer = await call("change", { workbook, operations: JSON.stringify(operations) });
+  expect(answer).toMatchObject({ status: 200, file: { name: "my workbook" } });
+  expect(answer.changed).toEqual(expect.arrayContaining([expect.objectContaining({ cell: "Actuals!D2", after: 500_000 })]));
+  const file = new Uint8Array(Buffer.from(answer.file!.data, "base64"));
+  expect(publishWorkbook(engine, file, "Book.xlsx").publication.figures[PROFIT]!.content).toBe(publishWorkbook(engine, changed, "Book.xlsx").publication.figures[PROFIT]!.content);
+  for (const wrong of ["", "{}", "[]", '[{"do":"dance"}]', '[{"do":"write","at":"Nowhere!A1","rows":[[1]]}]']) {
+    expect(await call("change", { workbook, operations: wrong })).toMatchObject({ status: 400, code: "invalid_request" });
+  }
+});
+
 test("zip bombs and files that are too large are refused", async () => {
   const bomb = zipSync({ "word/document.xml": new Uint8Array(101 * 1024 * 1024) });
   expect(bomb.length).toBeLessThan(200_000);
@@ -218,17 +231,19 @@ test("zip bombs and files that are too large are refused", async () => {
 });
 
 test("nothing works without the access key", async () => {
-  const extract = vi.fn();
+  const ask = vi.fn();
   for (const headers of [{}, { Authorization: "Bearer wrong-key-that-is-long-enough" }, { Authorization: `Basic ${btoa(`me:${KEY}`)}` }]) {
     const { status, code, headers: sent } = await call("create", { workbook, format: "docx" }, headers as Record<string, string>);
     expect([status, code, sent.get("www-authenticate"), sent.get("cache-control")]).toEqual([401, "unauthorized", "Bearer", "no-store"]);
   }
-  const app = createApp({ key: KEY, extract });
+  const app = createApp({ key: KEY, model: { ask, recipient: "Test" } });
   expect((await app.request("/api/extract", { method: "POST" })).status).toBe(401);
   expect((await app.request("/")).headers.get("www-authenticate")).toContain("Basic");
   expect((await app.request("/", { headers: { Authorization: `Basic ${btoa(`me:${KEY}`)}` } })).status).toBe(404);
   expect((await app.request("/health")).status).toBe(200);
-  expect(extract).not.toHaveBeenCalled();
+  expect((await app.request("/api/assistant", { method: "POST" })).status).toBe(401);
+  expect((await app.request("/api/model")).status).toBe(401);
+  expect(ask).not.toHaveBeenCalled();
 
   const off = await createApp().request("/v1/create", { method: "POST", body: formOf({ workbook, format: "docx" }) });
   expect(off.status).toBe(503);

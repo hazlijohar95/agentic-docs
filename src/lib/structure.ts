@@ -14,6 +14,9 @@ export interface Structure {
 /** How many rows and columns a sheet has. */
 export const LIMIT: Record<Axis, number> = { row: 1_048_576, col: 16_384 };
 
+/** The change that puts everything back in its place. What was deleted stays gone. */
+export const reverse = (change: Structure): Structure => ({ ...change, kind: change.kind === "insert" ? "delete" : "insert" });
+
 /** Where a row or column is afterwards, or null when it is gone. */
 export function movePlace({ axis, kind, at, count }: Structure, place: number): number | null {
   if (place < at) return place;

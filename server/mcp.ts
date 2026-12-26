@@ -4,6 +4,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { comparedJson, updatedJson } from "./answer.ts";
 import { ACCOUNT_TYPES } from "../src/jobs/comparison.ts";
+import { Operation } from "../src/jobs/operations.ts";
 import { openFolders } from "./files.ts";
 import type { OfficeResult, OfficeTask } from "./office.ts";
 import { createRunner, OFFICE_WORKER, WORKBOOK_WORKER } from "./runner.ts";
@@ -17,8 +18,8 @@ type Folders = Awaited<ReturnType<typeof openFolders>>;
 
 const INSTRUCTIONS = `Makes memos (.docx) and slides (.pptx) with figures that stay linked to an Excel workbook, and compares actuals with a budget or with last year in one. The workbook is the only source of the numbers.
 When the user doesn't name a file, look for it with list_files. If more than one could be meant, ask which.
-From an accounting export to a memo: read_spreadsheet to see its layout, start_comparison, import_accounts for Actuals and for Budget or Last year, compare_accounts, set_cells for the comments, create_document.
-From any other workbook to a memo: read_spreadsheet to find the cells, name_figure for each one the user wants to use, create_document. Ask which cells when it isn't clear.
+From an accounting export to a memo: read_spreadsheet to see its layout, start_comparison, import_accounts for Actuals and for Budget or Last year, compare_accounts, change_workbook for the comments, create_document.
+From any other workbook to a memo: read_spreadsheet to find the cells, change_workbook to name each one the user wants to use as a figure, create_document. Ask which cells when it isn't clear.
 Import from a file whenever there is one, instead of typing its numbers. Never work out a result yourself: the workbook calculates it. After an import, check that totalsWritten agrees with the totals in the source, and tell the user which rows were skipped. When it answers with figuresToCheck, the names on that sheet stayed on the same cells, which can now hold something else: check each one.
 The workbook doesn't say why a variance happened. Ask the user for the reasons and never make one up.
 Tell the user about every failed check and warning, because each means that a number may be wrong, and about every figure an update left alone.
@@ -45,8 +46,7 @@ function createServer(folders: Folders) {
 
   /** Runs a task on a workbook and saves the result in the same file. */
   const change = async (path: string, task: (workbook: Uint8Array) => WorkbookTask) => {
-    // Excel refuses a file whose name says that it can have macros when it can't.
-    if (extname(path).toLowerCase() !== ".xlsx") throw new Error("Only an .xlsx workbook can be changed. Save it as one in Excel first.");
+    if (!/\.xls[xm]$/i.test(path)) throw new Error("Only an .xlsx or .xlsm workbook can be changed. Save it as one in Excel first.");
     const opened = await folders.read(path);
     const { file, answer } = await runWorkbook(task(opened.bytes));
     if (file) await folders.replace(opened, file);
@@ -191,42 +191,23 @@ Leave subtotals and headings out of the blocks. Totals and rows without amounts 
   );
 
   server.registerTool(
-    "set_cells",
+    "change_workbook",
     {
-      title: "Set cells",
-      description: "Changes single cells of a comparison workbook: a comment on a variance, an input or an amount. Refuses cells with a formula. Either all cells are changed or none.",
-      inputSchema: z.object({ workbook, cells: z.array(z.object({ cell: z.string().describe("Such as Variance!I3"), value: z.union([z.string(), z.number()]) })).min(1) }),
-      annotations: changes,
+      title: "Change a workbook",
+      description: `Changes any Excel workbook: cells, formulas, formats, rows, columns, sheets and named figures. Look at the cells with read_spreadsheet first. Either every operation is done or none, in the order you give them, so a later one sees the places after the earlier ones.
+Refuses to replace a formula with a value. In a comparison workbook use it for a comment on a variance, an input or an amount.
+Answers with every cell that shows something else now, the named figures with what they show, and the report of a comparison. Check that they are what the user asked for.`,
+      inputSchema: z.object({ workbook, operations: z.array(Operation).min(1).max(200) }),
+      annotations: { ...changes, idempotentHint: false },
     },
-    async ({ workbook, cells }) => change(workbook, (file) => ({ action: "set", workbook: file, cells })),
-  );
-
-  server.registerTool(
-    "name_figure",
-    {
-      title: "Name a figure",
-      description:
-        "Names cells in any Excel workbook, so that memos and slides can show them and stay linked. One cell becomes text, with its number format. Several become a table whose first row is the heading. Using a name again moves the figure to other cells. Only the name is added: the cells and everything else in the file stay as they are. Answers with every named figure and what it shows, to check that it is the right one.",
-      inputSchema: z.object({
-        workbook,
-        name: z.string().describe("What the figure is, as it should read in a memo, such as Gross margin. Punctuation is dropped."),
-        cells: z.string().nullable().describe("Such as Sales!B4, or 'Q1 sales'!A1:D9 for a table. Null removes the figure, and files that show it keep what they say."),
-      }),
-      annotations: changes,
-    },
-    async ({ workbook, name, cells }) => {
-      const opened = await folders.read(workbook);
-      const { file, answer } = await runWorkbook({ action: "name", workbook: opened.bytes, name, cells });
-      await folders.replace(opened, file!);
-      return json({ saved: opened.path, ...answer });
-    },
+    async ({ workbook, operations }) => change(workbook, (file) => ({ action: "change", workbook: file, operations })),
   );
 
   server.registerTool(
     "create_document",
     {
       title: "Create a memo or slides",
-      description: "Makes a Word memo or PowerPoint slides from a workbook, with figures that stay linked to it: the report after compare_accounts, the figures named with name_figure, or both. Never overwrites a file.",
+      description: "Makes a Word memo or PowerPoint slides from a workbook, with figures that stay linked to it: the report after compare_accounts, the figures named in it, or both. Never overwrites a file.",
       inputSchema: z.object({ workbook, save_as: z.string().describe("Path of the new file. It ends in .docx for a memo or .pptx for slides.") }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },

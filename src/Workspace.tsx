@@ -1,24 +1,29 @@
 import { initWasm, useXlsxViewerController, XlsxViewer, type XlsxViewerProps } from "@extend-ai/react-xlsx";
 import { type KeyboardEvent as ReactKeyboardEvent, type RefObject, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import type { ChangeWorkbook, Outcome } from "./ai/assistant.ts";
+import { describeChanges, describeWorkbook, readForModel } from "./ai/outline.ts";
+import { loadSettings, recipient, saveSettings } from "./ai/settings.ts";
 import { type Action, AskBox } from "./AskBox.tsx";
 import { AssistantPanel, type Proposal } from "./AssistantPanel.tsx";
 import { DocumentPane, type Extracting } from "./DocumentPane.tsx";
 import { FiguresPanel } from "./FiguresPanel.tsx";
 import type { CellRef, Command, Job, Publication } from "./jobs/job.ts";
+import type { Operation } from "./jobs/operations.ts";
 import { PublishError, publishOpen, refuseName, refuseStructure } from "./jobs/publish.ts";
-import { extractTables } from "./lib/api.ts";
 import { openDocument, type SourceDocument } from "./lib/document.ts";
 import type { OutputKind } from "./lib/kinds.ts";
-import { type Cells, labelOf, type NamedFigure, readCells, readNamedFigures, suggestLabel } from "./lib/named-figures.ts";
+import { type Cells, labelOf, type NamedFigure, readCells, readNamedFigures, referenceTo, suggestLabel } from "./lib/named-figures.ts";
 import { type ReviewCell, type ReviewColumn, type ReviewTable, reviewTable } from "./lib/review.ts";
 import { cellKey, countOverwritten, fitColumns, holdsInserted, insertTable, moveSources, parseCellKey, type SourcedCells, toA1 } from "./lib/sheet.ts";
-import type { Axis, Structure } from "./lib/structure.ts";
-import { address, applyEdit, type Difference, type Edit, previewEdit, readValue, setContent, sheetNamed } from "./lib/workbook.ts";
+import { type Axis, reverse, type Structure } from "./lib/structure.ts";
+import { address, type CellContent, type Difference, readValue, sheetNamed } from "./lib/workbook.ts";
 import type { Figure, Figures } from "./office/figures.ts";
 import type { OpenWorkbook } from "./outputs/OutputScreen.tsx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { SourceStrip } from "./SourceStrip.tsx";
+import { useAssistant } from "./useAssistant.ts";
 import { SAVE_LABELS, useSaving } from "./useSaving.ts";
+import { useServerModel } from "./useServerModel.ts";
 import { ChecksView } from "./views/ChecksView.tsx";
 import { InputsView } from "./views/InputsView.tsx";
 import { ReportView } from "./views/ReportView.tsx";
@@ -57,7 +62,7 @@ const VIEWS: { id: View; title: string; detail: string; words: string[] }[] = [
 /** Rows or columns that were added or deleted, under the id of their undo step, with the sources that went with them. */
 interface Restructured {
   turn: string;
-  change: Structure;
+  changes: Structure[];
   gone: SourcedCells;
   isUndone: boolean;
 }
@@ -129,6 +134,10 @@ export function Workspace({
   const [lossSeen, setLossSeen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [proposal, setProposal] = useState<(Proposal & { revision: number }) | null>(null);
+  /** Tells the assistant what came of its proposal, while that waits for a yes. */
+  const answer = useRef<((outcome: Outcome) => void) | null>(null);
+  const [settings, setSettings] = useState(loadSettings);
+  const sentTo = recipient(settings, useServerModel());
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState<CellRef | null>(firstSheet ? { sheet: firstSheet, row: 0, col: 0 } : null);
   const [documents, setDocuments] = useState(initialDocuments);
@@ -207,8 +216,16 @@ export function Workspace({
   }, [output]);
   const failedChecks = state?.checks.filter(({ passed }) => !passed) ?? [];
 
+  const withdraw = useCallback((reason: string) => {
+    setProposal(null);
+    answer.current?.({ text: reason, ends: true });
+    answer.current = null;
+  }, []);
   // A proposal describes the workbook it was made from, so any later edit withdraws it.
   const currentProposal = proposal?.revision === revision ? proposal : null;
+  useEffect(() => {
+    if (proposal && !currentProposal) withdraw("Not applied, because the workbook was changed in the meantime.");
+  }, [proposal, currentProposal, withdraw]);
 
   useEffect(() => {
     if (!visible) return;
@@ -258,25 +275,51 @@ export function Workspace({
     }
   };
 
-  /** Every change that isn't typed into the grid goes through here, as one undo step. */
-  const change = async (edit: Edit, sheet: string) => {
-    const engine = await initWasm();
-    await controller.transformWorkbook((bytes) => ({ bytes: applyEdit(engine, bytes, edit), activeSheetName: sheet }));
+  /** Every change that isn't typed into the grid goes through here, as one undo step. Ends on `sheet`, or stays where it is. */
+  const operate = async (operations: Operation[], by: Proposal["by"], sheet?: string) => {
+    const [engine, { runOperations, structuresOf }] = await Promise.all([initWasm(), import("./jobs/operations.ts")]);
+    const changes = structuresOf(operations);
+    const turn = crypto.randomUUID();
+    await controller.transformWorkbook((bytes, active) => ({ bytes: runOperations(engine, bytes, operations, { job, by }), activeSheetName: sheet ?? active }), turn);
+    if (!changes.length) return;
+    const moved = changes.reduce(moveSources, sourcedCells);
+    if (sourcedCells.size) setSourcedCells(moved);
+    const kept = new Set(moved.values());
+    setRestructured((current) => [...current, { turn, changes, gone: new Map([...sourcedCells].filter(([, sourced]) => !kept.has(sourced))), isUndone: false }]);
   };
 
-  const propose = (command: Command) =>
-    attempt(async () => {
-      const [engine, bytes] = await Promise.all([initWasm(), controller.getXlsxBytes()]);
-      if (!bytes) throw new Error("The workbook is still loading.");
-      setPanel("assistant");
-      setProposal({ command, changes: previewEdit(engine, bytes, command.edit), revision });
-    });
+  /** Shows what operations would do and waits for a yes. */
+  const propose = async (title: string, detail: string | null, operations: Operation[], by: Proposal["by"]) => {
+    const [engine, { previewOperations }, bytes] = await Promise.all([initWasm(), import("./jobs/operations.ts"), controller.getXlsxBytes()]);
+    if (!bytes) throw new Error("The workbook is still loading.");
+    const preview = previewOperations(engine, bytes, operations, { job, by });
+    withdraw("Not applied, because the person chose something else.");
+    setPanel("assistant");
+    setProposal({ title, detail, operations, by, ...preview, revision });
+  };
+  const proposeCommand = ({ id, title, detail }: Command) => attempt(() => propose(title, detail, [{ do: "run_command", command: id }], "person"));
 
-  const apply = ({ command }: Proposal) =>
+  // The assistant goes on once its change is on the screen, because it may read the cells right away.
+  const [settled, setSettled] = useState<(() => void) | null>(null);
+  useEffect(() => {
+    settled?.();
+  }, [settled]);
+
+  const apply = ({ operations, by, changes }: Proposal) =>
     attempt(async () => {
-      await change(command.edit, command.sheet);
+      const settle = answer.current;
+      answer.current = null;
       setProposal(null);
+      const [first] = changes;
+      try {
+        await operate(operations, by, first?.sheet);
+      } catch (cause) {
+        settle?.({ text: `Not applied. ${cause instanceof Error ? cause.message : ""}`, ends: true });
+        throw cause;
+      }
       setView("sheet");
+      if (first && by === "program") setTarget(first);
+      setSettled(() => () => settle?.({ text: describeChanges(changes), ends: false }));
     });
 
   const publish = (kind: OutputKind) =>
@@ -303,8 +346,7 @@ export function Workspace({
   const refuse = useCallback((key: string, cells: Cells) => (workbook ? refuseName(workbook, key, cells) : null), [workbook, revision]);
 
   const writeName = async (key: string, cells: Cells | null) => {
-    const { setName } = await import("./office/names.ts");
-    await controller.transformWorkbook((bytes, activeSheetName) => ({ bytes: setName(bytes, key, cells), activeSheetName }));
+    await operate([{ do: "name_figure", name: key, cells: cells && referenceTo(cells) }], "person");
     if (cells) setTarget({ sheet: cells.sheet, ...cells.start });
   };
   const nameFigure = (key: string, cells: Cells | null) => attempt(() => writeName(key, cells));
@@ -324,30 +366,26 @@ export function Workspace({
 
   const restructure = (change: Structure) =>
     attempt(async () => {
-      const reason = refuseStructure(job, change);
-      if (reason) throw new Error(reason);
-      const [engine, { changeStructure }] = await Promise.all([initWasm(), import("./office/structure.ts")]);
-      const turn = crypto.randomUUID();
+      const { toOperation } = await import("./jobs/operations.ts");
       // The menu took the keys from the grid. Without them ⌘Z would do nothing.
       sheetArea.current?.querySelector<HTMLElement>('[role="grid"]')?.focus({ preventScroll: true });
-      await controller.transformWorkbook((bytes, activeSheetName) => ({ bytes: changeStructure(engine, bytes, change), activeSheetName }), turn);
-      const moved = moveSources(sourcedCells, change);
-      if (sourcedCells.size) setSourcedCells(moved);
-      const kept = new Set(moved.values());
-      setRestructured((current) => [...current, { turn, change, gone: new Map([...sourcedCells].filter(([, sourced]) => !kept.has(sourced))), isUndone: false }]);
+      await operate([toOperation(change)], "person");
       setTarget({ sheet: change.sheet, row: 0, col: 0, ...(activeCell ?? {}), [change.axis]: change.at });
     });
+
+  const writeInput = ({ sheet, row, col }: CellRef, value: CellContent) =>
+    attempt(() => operate([{ do: "write", at: referenceTo({ sheet, start: { row, col }, end: { row, col } }), rows: [[typeof value === "string" ? `'${value}` : value]] }], "person"));
 
   // Undo and redo can also come from the grid itself. The sources of the cells have to go back and forth with them.
   const { undoTurnId, redoTurnId } = controller;
   useEffect(() => {
     const step = restructured.find(({ turn, isUndone }) => turn === (isUndone ? undoTurnId : redoTurnId));
     if (!step) return;
-    const { change, gone, isUndone } = step;
+    const { changes, gone, isUndone } = step;
     setRestructured((current) => current.map((item) => (item === step ? { ...item, isUndone: !isUndone } : item)));
     setSourcedCells((current) => {
       if (!current.size && !gone.size) return current;
-      return isUndone ? moveSources(current, change) : new Map([...moveSources(current, { ...change, kind: change.kind === "insert" ? "delete" : "insert" }), ...gone]);
+      return isUndone ? changes.reduce(moveSources, current) : new Map([...changes.map(reverse).reduceRight(moveSources, current), ...gone]);
     });
   }, [restructured, undoTurnId, redoTurnId]);
 
@@ -379,6 +417,30 @@ export function Workspace({
     // A heading is only about its own rows or columns. A cell has both, so its menu leaves out "below" and "right".
     const actions = kind === "cell" ? cellActions(cells).flatMap(([before, , remove]) => (before && remove ? [before, remove] : [])) : structureActions(kind === "row" ? "row" : "col", cells);
     return actions.map(({ id, label, change }) => ({ id, label, disabled: busy || !!refuseStructure(job, change), run: () => void restructure(change) }));
+  };
+
+  const assistant = useAssistant(
+    settings,
+    () => {
+      if (!workbook) throw new Error("The workbook is still loading.");
+      return describeWorkbook(workbook, { job, selection: selectedCells, figures, failedChecks });
+    },
+    {
+      read: (cells) => {
+        if (!workbook) throw new Error("The workbook is still loading.");
+        return readForModel(workbook, cells);
+      },
+      change: async ({ title, operations }: ChangeWorkbook) => {
+        await propose(title, null, operations, "program");
+        return new Promise((resolve) => {
+          answer.current = resolve;
+        });
+      },
+    },
+  );
+  const stopAssistant = () => {
+    assistant.stop();
+    if (answer.current) withdraw("Not applied, because the person stopped.");
   };
 
   const activeDocument = documents.find((document) => document.id === shownPage?.documentId) ?? null;
@@ -443,7 +505,8 @@ export function Workspace({
     setExtracting({ documentId, rows: 0, cancel: () => abort.abort() });
     try {
       const onRows = (rows: number) => setExtracting((current) => current && { ...current, rows });
-      const { tables } = await extractTables(blob, instructions, onRows, abort.signal);
+      const { extractTables } = await import("./ai/connect.ts");
+      const { tables } = await extractTables(settings, blob, { instructions, onRows, signal: abort.signal });
       const filled = tables.filter((item) => item.rows.length > 0 && item.columns.length > 0);
       if (!filled.length) throw new Error("No tables were found in this document.");
       setReview({ documentId, tables: filled.map((item) => reviewTable(item, pages)), active: 0 });
@@ -507,7 +570,7 @@ export function Workspace({
 
   const views = VIEWS.filter(({ id }) => id === "sheet" || job);
   const actions: Action[] = [
-    ...(job?.commands ?? []).map((command) => ({ ...command, blocked: state?.blocked.get(command) ?? null, run: () => void propose(command) })),
+    ...(job?.commands ?? []).map((command) => ({ ...command, blocked: state?.blocked.get(command) ?? null, run: () => void proposeCommand(command) })),
     ...views.filter(({ id }) => id !== view).map((item) => ({ ...item, title: `Go to ${item.title.toLowerCase()}`, blocked: null, run: () => setView(item.id) })),
     { id: "memo", title: "Write a memo", detail: "A Word document with the figures of this workbook.", words: ["word", "docx", "letter", "summary", "document"], blocked: unpublished, run: () => void publish("document") },
     { id: "slides", title: "Make slides", detail: "PowerPoint slides with the figures of this workbook.", words: ["powerpoint", "pptx", "deck", "presentation", "board"], blocked: unpublished, run: () => void publish("slides") },
@@ -676,7 +739,7 @@ export function Workspace({
               {view === "inputs" && (
                 <InputsView
                   fields={state.inputs}
-                  onChange={({ sheet, row, col }, value) => void attempt(() => change(setContent(sheet, row, col, value), activeSheet?.name ?? sheet))}
+                  onChange={(field, value) => void writeInput(field, value)}
                 />
               )}
               {view === "checks" && <ChecksView checks={state.checks} onSelect={showCell} />}
@@ -685,16 +748,25 @@ export function Workspace({
         </div>
         {panel === "assistant" && (
           <AssistantPanel
+            assistant={assistant}
+            settings={settings}
+            recipient={sentTo}
+            onSettings={(next) => {
+              stopAssistant();
+              if (!saveSettings(next)) setError("This browser doesn't keep the choice of model, so it is only used until you close the page.");
+              setSettings(next);
+            }}
+            onStop={stopAssistant}
             suggestions={state?.suggestions ?? []}
             failedChecks={failedChecks}
             proposal={currentProposal}
             busy={busy}
-            onPropose={(command) => void propose(command)}
+            onPropose={(command) => void proposeCommand(command)}
             onApply={() => currentProposal && void apply(currentProposal)}
-            onCancel={() => setProposal(null)}
+            onCancel={() => withdraw("The person decided against this change.")}
             onOpenChecks={() => setView("checks")}
             onOpenDocuments={() => setPanel("documents")}
-            onAsk={() => setAsking(true)}
+            onSearch={() => setAsking(true)}
           />
         )}
         {panel === "figures" && (
@@ -721,6 +793,7 @@ export function Workspace({
             page={shownPage?.page ?? 1}
             highlight={shownPage?.highlight ?? null}
             extracting={extracting}
+            recipient={sentTo}
             onOpen={(files) => void openDocuments(files)}
             onActivate={(document) => setShownPage({ documentId: document.id, page: 1, highlight: null })}
             onPage={(page) => setShownPage((current) => current && { ...current, page })}
@@ -728,7 +801,17 @@ export function Workspace({
           />
         )}
       </main>
-      {asking && <AskBox actions={actions} onClose={() => setAsking(false)} />}
+      {asking && (
+        <AskBox
+          actions={actions}
+          askBlocked={assistant.isRunning ? "The assistant is still working on your last question." : null}
+          onAsk={(question) => {
+            setPanel("assistant");
+            assistant.ask(question);
+          }}
+          onClose={() => setAsking(false)}
+        />
+      )}
     </div>
   );
 }

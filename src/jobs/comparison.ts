@@ -478,6 +478,14 @@ export function comparisonJob({ basis, sample, ...about }: Definition): Comparis
       { label: "Mark a variance of at least", kind: "number", sheet: INPUTS, row: inputRow.amount, col: 1 },
       { label: shareLabel(basis), kind: "percent", sheet: INPUTS, row: inputRow.percent, col: 1, help: "A variance is marked only when it passes both limits." },
     ],
+    refuseContent: ({ sheet, row, col }, content, before) => {
+      const isLimit = sheet === INPUTS && col === 1 && (row === inputRow.amount || row === inputRow.percent);
+      const isLedger = (sheet === ACTUALS || sheet === basis.name) && row > 0;
+      if (isLimit && (typeof content !== "number" || content < 0)) return "needs a number that is zero or more, without quotation marks.";
+      if (typeof content === "string" && ((isLedger && col > COL.type) || (typeof before === "number" && [INPUTS, ACTUALS, basis.name, VARIANCE].includes(sheet)))) return "needs a number, without quotation marks.";
+      if (isLedger && col === COL.type && content !== null && !ACCOUNT_TYPES.some((type) => type === content)) return `needs one of these types: ${ACCOUNT_TYPES.join(", ")}.`;
+      return null;
+    },
     checks: (workbook) => checks(workbook, basis),
     problem,
     report: (workbook) => {

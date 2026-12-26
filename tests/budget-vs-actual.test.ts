@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { initWasm } from "@extend-ai/react-xlsx/vanilla";
 import { beforeAll, expect, test } from "vitest";
 import { budgetVsActual as job } from "../src/jobs/budget-vs-actual.ts";
-import { applyEdit, type Edit, type Engine, previewEdit, readNumber, readText, setContent, type Workbook, write } from "../src/lib/workbook.ts";
+import { applyEdit, compareWorkbooks, type Edit, type Engine, readNumber, readText, setContent, type Workbook, write } from "../src/lib/workbook.ts";
 
 let engine: Engine;
 let start: Uint8Array;
@@ -59,7 +59,7 @@ test("the comparison follows the source sheets and the limits", () => {
 
 test("a preview lists what the change writes and leaves the workbook alone", () => {
   const before = start.slice();
-  const changes = previewEdit(engine, start, command("compare"));
+  const changes = compareWorkbooks(engine, start, run(command("compare")));
   expect(new Set(changes.map(({ sheet }) => sheet))).toEqual(new Set(["Variance"]));
   expect(changes.find(({ row, col }) => row === 2 && col === 5)).toMatchObject({ before: null, after: -44_300, shown: "(44,300)" });
   expect(start).toEqual(before);
