@@ -85,7 +85,9 @@ export function OutputScreen({ kind, id, savedAt, file, fileName, source, onSour
     () => async () => {
       // Asking for the file finishes what is being typed, and that change hasn't been seen here yet.
       const bytes = await editor.current?.bytes().catch(() => undefined);
-      return save(bytes !== undefined && bytes !== written.current);
+      if (!bytes) return save();
+      const { isSamePackage } = await import("../office/package.ts");
+      return save(!isSamePackage(bytes, written.current));
     },
     [save],
   );

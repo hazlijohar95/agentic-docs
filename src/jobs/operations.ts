@@ -109,7 +109,7 @@ export function runOperations(engine: Engine, bytes: Uint8Array, operations: Ope
 export interface Preview {
   /** Each operation in words. */
   steps: string[];
-  /** Every cell that will show something else, at its new place. */
+  /** Every cell that will show something else, at its new place, or be gone. */
   changes: CellChange[];
 }
 

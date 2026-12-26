@@ -135,7 +135,7 @@ function changeWorkbook(engine: Engine, file: Uint8Array, operations: Operation[
     return {
       file: changed,
       answer: {
-        changed: cells.slice(0, MOST_CHANGES).map((change) => ({ cell: nameOf(change), before: change.before, after: change.after })),
+        changed: cells.slice(0, MOST_CHANGES).map((change) => ({ cell: nameOf(change), before: change.before, after: change.after, ...(change.removed && { removed: true }) })),
         ...(cells.length > MOST_CHANGES && { notListed: cells.length - MOST_CHANGES }),
         figures,
         ...(job ? describeReport(workbook, job, warnings) : { warnings }),

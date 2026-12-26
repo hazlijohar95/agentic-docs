@@ -10,7 +10,8 @@ export interface WithUser {
 }
 
 const HOUR = 60 * 60 * 1000;
-const [CODES_PER_ADDRESS, CODES_PER_VISITOR] = [6, 30];
+/** For each hour. One visitor uses up only their own share of an address, so they can't keep its owner from signing in. */
+const [CODES, CODES_PER_VISITOR, CODES_PER_ADDRESS, TRIES] = [6, 30, 60, 20];
 const Email = z.object({ email: z.email().max(254) });
 const Code = Email.extend({ code: z.string().regex(/^\d{8}$/) });
 const Id = z.uuid();
@@ -34,8 +35,10 @@ export const limitAi = (accounts: Accounts): MiddlewareHandler<WithUser> => asyn
 /** Signing in and out, and the files of an account. */
 export function createAccountRoutes(accounts: Accounts) {
   const routes = new Hono<WithUser>();
+  const canAsk = createLimit(CODES, HOUR);
+  const canAskMore = createLimit(CODES_PER_VISITOR, HOUR);
   const isAddressFree = createLimit(CODES_PER_ADDRESS, HOUR);
-  const isVisitorFree = createLimit(CODES_PER_VISITOR, HOUR);
+  const canTry = createLimit(TRIES, HOUR);
 
   routes.use("*", async (c, next) => {
     await next();
@@ -48,7 +51,8 @@ export function createAccountRoutes(accounts: Accounts) {
     const email = request.email.toLowerCase();
     if (!accounts.allows(email)) return c.json({ message: "This address can't have an account here. Ask whoever runs this server." }, 403);
     // Three tries for each code and few codes an hour leave no room for guessing, or for flooding someone's inbox.
-    if (!isVisitorFree(visitorOf(c, accounts.isBehindProxy)) || !isAddressFree(email)) return c.json({ message: "Too many codes were asked for. Try again in an hour." }, 429);
+    const visitor = visitorOf(c, accounts.isBehindProxy);
+    if (!canAskMore(visitor) || !canAsk(`${visitor} ${email}`) || !isAddressFree(email)) return c.json({ message: "Too many codes were asked for. Try again in an hour." }, 429);
     try {
       await accounts.sendCode(email);
     } catch (error) {
@@ -61,6 +65,8 @@ export function createAccountRoutes(accounts: Accounts) {
   routes.post("/account/session", async (c) => {
     const request = await readJson(c, Code);
     if (!request) return c.json({ message: "Enter the 8 digits from the email." }, 400);
+    // Wrong tries use up the code of whoever it was sent to.
+    if (!canTry(visitorOf(c, accounts.isBehindProxy))) return c.json({ message: "Too many codes were tried. Try again in an hour." }, 429);
     try {
       pass(c, await accounts.signIn(request.email.toLowerCase(), request.code));
       return c.json({ ok: true });
@@ -72,7 +78,8 @@ export function createAccountRoutes(accounts: Accounts) {
 
   const signedIn: MiddlewareHandler<{ Variables: { user: User } }> = async (c, next) => {
     const { user, headers } = await accounts.whoIs(c.req.raw.headers);
-    if (!user) return c.json({ message: "You are signed out. Sign in again." }, 401);
+    // Another tab can still be at work for the person who was signed in before.
+    if (!user || (c.req.header("X-Account") ?? user.id) !== user.id) return c.json({ message: "You are signed out. Sign in again." }, 401);
     c.set("user", user);
     await next();
     pass(c, headers);

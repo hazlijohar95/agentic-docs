@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { jobs, plannedJobs } from "./jobs/index.ts";
 import type { Job } from "./jobs/job.ts";
 import { addressOf, KINDS, type OutputKind } from "./lib/kinds.ts";
-import { deleteFile, listFiles, onFilesChanged, type SavedFile } from "./lib/saved.ts";
+import { accountOf, deleteFile, listFiles, onFilesChanged, type SavedFile } from "./lib/saved.ts";
 import { Mark } from "./Mark.tsx";
 import type { Account } from "./useAccount.ts";
 
@@ -37,8 +37,10 @@ export function Home({ open, account, onAccount, onStart, onSample, onBlank, onD
   const user = account.server?.user ?? null;
   const isNew = saved?.length === 0 && !open;
   const remove = async ({ id, fileName }: SavedFile) => {
-    if (!window.confirm(`Delete ${fileName}${user ? " from this browser and your account" : " from this browser"}? This can't be undone.`)) return;
-    await deleteFile(id).catch(() => undefined);
+    const owner = await accountOf(id).catch(() => null);
+    const isOwn = !!user && (owner === null || owner === user.id);
+    if (!window.confirm(`Delete ${fileName} from this browser${isOwn ? " and your account" : ""}? This can't be undone.${owner && !isOwn ? " A copy that is in an account stays there." : ""}`)) return;
+    await deleteFile(id, user?.id ?? null).catch(() => undefined);
   };
 
   return (
@@ -107,7 +109,7 @@ export function Home({ open, account, onAccount, onStart, onSample, onBlank, onD
         {others.length > 0 && (
           <>
             <h2>{user ? "Your files" : "Saved in this browser"}</h2>
-            <SyncNote account={account} onAccount={onAccount} files={others} />
+            <SyncNote account={account} onAccount={onAccount} files={saved ?? []} />
             <ul className="saved">
               {(showAll ? others : others.slice(0, MOST_RECENT)).map((file) => (
                 <li key={file.id}>
@@ -166,13 +168,13 @@ function SyncNote({ account: { server, synced, problem, sync }, onAccount, files
     );
   }
   if (!synced) return <p className="sync-note" role="status">Syncing</p>;
-  const nameOf = (id: string) => files.find((file) => file.id === id)?.fileName ?? "The open file";
+  const nameOf = (id: string) => files.find((file) => file.id === id)?.fileName ?? "A file in your account";
   return (
     <div className="sync-note" role="status">
       {synced.isComplete && <p>Saved to your account.</p>}
       {synced.refused.map(({ id, message }) => (
         <p key={id}>
-          {nameOf(id)} is only in this browser. {message}
+          {nameOf(id)} isn't synced. {message}
         </p>
       ))}
       {synced.foreign > 0 && <p>{synced.foreign === 1 ? "1 file here belongs" : `${synced.foreign} files here belong`} to another account, so yours doesn't get {synced.foreign === 1 ? "it" : "them"}.</p>}

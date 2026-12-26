@@ -15,6 +15,17 @@ export const unpack = (bytes: Uint8Array): Parts => unzipSync(bytes);
 export const pack = (parts: Parts): Uint8Array =>
   zipSync(Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, [part, { level: /\.(png|jpe?g|gif|mp4|m4a|mp3|mov|xlsx)$/i.test(name) ? 0 : 6 }]])));
 
+/** Whether two files hold the same. Their bytes can differ even then, because a package has the time it was made in it. */
+export function isSamePackage(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
+  const [one, other] = [unpack(a), unpack(b)];
+  const names = Object.keys(one);
+  return names.length === Object.keys(other).length && names.every((name) => {
+    const [part, same] = [one[name]!, other[name]];
+    return part.length === same?.length && part.every((byte, index) => byte === same[index]);
+  });
+}
+
 export function readXml(parts: Parts, name: string): Element {
   const part = parts[name];
   if (!part) throw new Error(`The file has no ${name}.`);

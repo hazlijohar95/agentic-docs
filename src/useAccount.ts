@@ -26,13 +26,23 @@ export interface Account {
   remove: () => Promise<void>;
 }
 
-/** Who is signed in, and keeps the files in this browser and in the account the same. */
-export function useAccount(openIds: string[]): Account {
+/** Leaves everything that is open, because it belongs to whoever just left. */
+export function startAgain() {
+  history.replaceState(null, "", location.pathname);
+  location.reload();
+}
+
+const takeOut = (user: string) => navigator.locks.request("agentic-docs:sync", () => clearAccount(user));
+
+/** Who is signed in, and keeps the files in this browser and in the account the same. `saveOpen` saves what is open. */
+export function useAccount(openIds: string[], saveOpen: () => Promise<boolean>): Account {
   const [server, setServer] = useState<ServerInfo | null>(null);
   const [synced, setSynced] = useState<SyncResult | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const open = useRef(openIds);
   open.current = openIds;
+  const save = useRef(saveOpen);
+  save.current = saveOpen;
   const user = server?.user?.id ?? null;
 
   // Without an answer the app works as it does without accounts.
@@ -44,19 +54,34 @@ export function useAccount(openIds: string[]): Account {
       if (!user) return null;
       try {
         // One tab at a time, or each would send the same change.
-        const result = await navigator.locks.request("agentic-docs:sync", () => syncFiles(accountFiles, user, (id) => id !== release && open.current.includes(id)));
+        const result = await navigator.locks.request("agentic-docs:sync", () => syncFiles(accountFiles(user), user, (id) => id !== release && open.current.includes(id)));
         setSynced(result);
         setProblem(null);
         return result;
       } catch (cause) {
-        if (cause instanceof SignedOutError) setServer((current) => current && { ...current, user: null });
+        // Nobody is signed in any more, or someone else is.
+        if (cause instanceof SignedOutError) await refresh();
         setSynced(null);
         setProblem(cause instanceof Error ? cause.message : "Your files could not be synced.");
         return null;
       }
     },
-    [user],
+    [user, refresh],
   );
+
+  // Signing out in one tab ends the work of that person in the others too.
+  const tabs = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    const channel = new BroadcastChannel("agentic-docs:signed-out");
+    channel.onmessage = async ({ data }: MessageEvent<unknown>) => {
+      if (typeof data !== "string") return;
+      await save.current();
+      await takeOut(data);
+      startAgain();
+    };
+    tabs.current = channel;
+    return () => channel.close();
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -85,7 +110,8 @@ export function useAccount(openIds: string[]): Account {
   const leave = async () => {
     if (!user) return;
     await signOut();
-    await navigator.locks.request("agentic-docs:sync", () => clearAccount(user));
+    await takeOut(user);
+    tabs.current?.postMessage(user);
     // The next person at this computer shouldn't find these either.
     forgetSettings();
     forgetProfile();

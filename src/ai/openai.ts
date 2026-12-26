@@ -26,18 +26,24 @@ export const openai = (options: Options): AskModel => async (request) => {
 
   let text = "";
   let finish: string | null = null;
-  const calls: { id: string; name: string; input: string }[] = [];
+  const calls: { id: string; name: string; input: string; extra: object }[] = [];
+  const reasoning: { reasoning_content?: string; reasoning_details?: unknown[]; extra_content?: unknown } = {};
   for await (const data of readEvents(response.body)) {
     const chunk = Chunk.safeParse(data);
     if (!chunk.success) throw new ModelError(`${host} sent an answer this app can't read.`);
     if (chunk.data.error) throw new ModelError(`${host} stopped with an error: ${chunk.data.error.message}`);
     const [choice] = chunk.data.choices ?? [];
     if (choice?.delta?.content) onText?.((text += choice.delta.content));
-    for (const part of choice?.delta?.tool_calls ?? []) {
-      const call = (calls[part.index ?? 0] ??= { id: "", name: "", input: "" });
-      call.id ||= part.id ?? "";
-      call.name += part.function?.name ?? "";
-      call.input += part.function?.arguments ?? "";
+    const { reasoning_content, reasoning_details, extra_content } = choice?.delta ?? {};
+    if (reasoning_content) reasoning.reasoning_content = (reasoning.reasoning_content ?? "") + reasoning_content;
+    if (reasoning_details?.length) reasoning.reasoning_details = [...(reasoning.reasoning_details ?? []), ...reasoning_details];
+    if (extra_content) reasoning.extra_content = extra_content;
+    for (const { index, id, type: _, function: made, ...extra } of choice?.delta?.tool_calls ?? []) {
+      const call = (calls[index ?? 0] ??= { id: "", name: "", input: "", extra: {} });
+      call.id ||= id ?? "";
+      call.name += made?.name ?? "";
+      call.input += made?.arguments ?? "";
+      Object.assign(call.extra, extra);
     }
     finish = choice?.finish_reason ?? finish;
   }
@@ -46,12 +52,13 @@ export const openai = (options: Options): AskModel => async (request) => {
   if (finish === null) throw new ModelError(`The connection to ${host} closed before the answer was finished.`);
 
   // Some local programs leave out the id, and the answer to a call has to name one.
-  const made = calls.filter(Boolean).map(({ id, name, input }, index) => ({ id: id || `call_${messages.length}_${index}`, name, input, parsed: parse(input) }));
+  const made = calls.filter(Boolean).map(({ id, name, input, extra }, index) => ({ id: id || `call_${messages.length}_${index}`, name, input, extra, parsed: parse(input) }));
   return {
     text,
     calls: made.map(({ id, name, parsed }): ToolCall => ({ id, name, input: parsed })),
-    // Some services refuse a conversation with arguments that aren't JSON.
-    raw: { role: "assistant", content: text || null, ...(made.length && { tool_calls: made.map(({ id, name, input, parsed }) => ({ id, type: "function", function: { name, arguments: parsed === undefined || !input ? "{}" : input } })) }) },
+    // Gemini, DeepSeek and others refuse to go on without the reasoning they sent along, or without a field of their own in
+    // a call. Some services refuse a conversation with arguments that aren't JSON.
+    raw: { role: "assistant", content: text || null, ...reasoning, ...(made.length && { tool_calls: made.map(({ id, name, input, extra, parsed }) => ({ ...extra, id, type: "function", function: { name, arguments: parsed === undefined || !input ? "{}" : input } })) }) },
   };
 };
 
@@ -100,7 +107,10 @@ const Chunk = z.object({
         delta: z
           .object({
             content: z.string().nullish(),
-            tool_calls: z.array(z.object({ index: z.number().nullish(), id: z.string().nullish(), function: z.object({ name: z.string().nullish(), arguments: z.string().nullish() }).nullish() })).nullish(),
+            reasoning_content: z.string().nullish(),
+            reasoning_details: z.array(z.unknown()).nullish(),
+            extra_content: z.unknown().optional(),
+            tool_calls: z.array(z.looseObject({ index: z.number().nullish(), id: z.string().nullish(), type: z.string().nullish(), function: z.object({ name: z.string().nullish(), arguments: z.string().nullish() }).nullish() })).nullish(),
           })
           .nullish(),
       }),
