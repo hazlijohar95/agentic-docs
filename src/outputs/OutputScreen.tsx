@@ -4,7 +4,7 @@ import { addressOf, download, KINDS, type OutputKind } from "../lib/kinds.ts";
 import { publishSavedWorkbook, savedWorkbooks } from "../lib/publish.ts";
 import type { SavedFile } from "../lib/saved.ts";
 import { compareFigures, type Figure, type FigureChange, type Figures, type Rows, type Shown } from "../office/figures.ts";
-import { SAVE_LABELS, useSaving } from "../useSaving.ts";
+import { saveLabel, useSaving } from "../useSaving.ts";
 import { type EditorHandle, type EditorState, messageOf } from "./editor.ts";
 import { Mark } from "../Mark.tsx";
 
@@ -45,10 +45,12 @@ interface Props {
   insertRef: RefObject<InsertFigure | null>;
   saveRef: RefObject<(() => Promise<boolean>) | null>;
   onSplit: (id: string) => void;
+  /** Whether the account has every change. */
+  inAccount: boolean;
 }
 
 /** A Word document or slides, with the figures it takes from a workbook. */
-export function OutputScreen({ kind, id, savedAt, file, fileName, source, onSource, open, beside, onBeside, insertRef, saveRef, onSplit }: Props) {
+export function OutputScreen({ kind, id, savedAt, file, fileName, source, onSource, open, beside, onBeside, insertRef, saveRef, onSplit, inAccount }: Props) {
   const [initialSource] = useState(source);
   const [state, setState] = useState(UNTOUCHED);
   const [error, setError] = useState<string | null>(null);
@@ -155,7 +157,7 @@ export function OutputScreen({ kind, id, savedAt, file, fileName, source, onSour
         )}
         <span className="workbook-name">{fileName}</span>
         <span className="save-state" role="status">
-          {SAVE_LABELS[saveState]}
+          {saveLabel(saveState, inAccount)}
         </span>
         {!onBeside && origin && source && (
           <a className="button" href={addressOf("workbook", source)}>

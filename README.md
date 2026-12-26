@@ -4,7 +4,7 @@ A workspace for finance work. You pick a job, budget vs actual or this year vs l
 
 An assistant beside the sheet answers questions about it and proposes changes, which you see cell by cell before you apply them. It runs on the AI you choose: your own key for Claude, OpenAI, Gemini, OpenRouter and others, or a model on your own computer. Everything else works without AI.
 
-This is a prototype: there are no accounts, and files are saved only in the browser you use.
+This is a prototype. Files are saved in the browser you use, and in your account too if the server has accounts and you sign in.
 
 ```bash
 pnpm install
@@ -28,7 +28,38 @@ Without Docker, use Node 24 or later and pnpm: `pnpm install && pnpm build && pn
 
 **Other computers.** The server speaks plain HTTP, so put a reverse proxy with HTTPS, such as Caddy or nginx, in front of it on the same machine. Without one, the key and the files can be read on the way. To listen elsewhere, set `LISTEN=0.0.0.0:5180` for Docker, or `HOST` and `PORT` for `pnpm start`.
 
-**Access.** There is one key for everyone. Without a key the API is off, and the server refuses to listen on anything but this computer. `GET /health` is the only address that needs no key.
+**Access.** Without accounts there is one key for everyone. Without a key the API is off, and without either the server refuses to listen on anything but this computer. `GET /health` is the only address that needs no key.
+
+### Accounts
+
+With accounts, anyone can open the app and work in their browser without signing in. Whoever signs in gets their files on every computer, and can use the server's AI. The access key is then only for the API. You need a Postgres database, and a mail server for the codes that people sign in with. Compose can run the database:
+
+```bash
+PASSWORD=$(openssl rand -hex 24)
+cat >> .env <<END
+COMPOSE_PROFILES=accounts
+POSTGRES_PASSWORD=$PASSWORD
+DATABASE_URL=postgres://postgres:$PASSWORD@database:5432/postgres
+AUTH_SECRET=$(openssl rand -hex 32)
+APP_URL=https://docs.example.com
+SMTP_URL=smtps://user:password@mail.example.com
+MAIL_FROM=docs@example.com
+TRUST_PROXY=1
+END
+docker compose up -d
+```
+
+| Setting | |
+| --- | --- |
+| `DATABASE_URL` | Any Postgres. The server makes its tables itself. Back this database up: it has the accounts and their files |
+| `APP_URL` | Where people open the app. Use HTTPS, or sessions can be read on the way |
+| `AUTH_SECRET` | At least 32 characters. Changing it signs everyone out |
+| `SMTP_URL`, `MAIL_FROM` | Any mail server. If `APP_URL` is on `localhost` you can leave them out, and the codes are written to the server log |
+| `ALLOWED_EMAILS` | Who can have an account, such as `@example.com, someone@else.com`. Everyone if you leave it out |
+| `AI_DAILY_LIMIT` | Requests to the server's AI for each account and day, 200 if you leave it out. One question can take several |
+| `TRUST_PROXY=1` | Set it when a reverse proxy adds `X-Forwarded-For`, or all visitors together share the limit of 30 codes an hour. Leave it out without a proxy, because visitors could then make addresses up |
+
+Files are stored as they are, not encrypted, so whoever runs the server or its database can read them. An account holds up to 1 GB, and one file with its documents up to 64 MB.
 
 ## API
 
@@ -269,6 +300,15 @@ New files start from `public/blank.docx` and `public/blank.pptx`. Edit those in 
 
 A file is saved in the browser (IndexedDB) about a second after each change, a workbook together with its source documents and source links. Its address, such as `#workbook/<id>` or `#slides/<id>`, opens it again after a reload. If two tabs change the same file, both versions are kept. Code: `src/lib/saved.ts` and `src/useSaving.ts`.
 
+For someone who is signed in, the browser is still where the work happens, so it goes on without a connection. A few seconds after a save, and whenever the app comes back to the front, `src/lib/sync.ts` compares the browser with the account:
+
+- When two devices changed the same file, the first one to sync keeps its place and the other stays beside it as "(other version)".
+- An open file is never replaced. The app says that there is a newer version, and you choose when to open it.
+- An edit wins from a deletion on another device.
+- Signing out takes the account's files out of the browser. A file that couldn't be sent stays, and is never sent to another person's account.
+
+The server stores each file as one package it doesn't look into, with a version number. Code: `src/lib/parcel.ts` makes the package, and `server/accounts.ts` and `server/account-routes.ts` keep it. Signing in uses [Better Auth](https://github.com/better-auth/better-auth) (MIT), called from four routes of the app instead of exposing its own.
+
 ### Formulas
 
 The engine is `engine/`, our version of [duke-sheets](https://github.com/guseggert/duke-sheets) (Rust, MIT); `engine/UPSTREAM.md` lists what we changed. The app loads the build in `src/engine/duke_sheets.wasm`, so Rust is only needed to change it: run `scripts/build-engine.sh` afterwards.
@@ -305,7 +345,8 @@ To read the waitlist, find the id with `pnpm exec cf d1 list` and run `pnpm exec
 ## Limits
 
 - Files up to 20 MB, one extraction at a time. Very long tables can exceed one response; the app then reports an error instead of returning part of the table.
-- Saved files stay in one browser on one computer, and clearing its site data deletes them. Download what you need to keep.
+- Without an account, saved files stay in one browser on one computer, and clearing its site data deletes them. Download what you need to keep.
+- Accounts are for one person each. Files can't be shared, and two people can't work in one file. The model you chose and the assistant's conversation don't go along to other devices.
 - The spreadsheet engine doesn't keep everything Excel can put in a workbook: macros, data connections, embedded objects, comment threads, and some pictures and drawings are lost. The app says so when you open such a file and works on a copy, but it can't tell for an old `.xls` file.
 - The assistant can't open or edit a memo or slides, and a conversation ends with a reload. How well another model reads documents or uses the tools depends on the model.
 - Undo history doesn't survive a reload. For documents and slides it also ends when you go to another page.
@@ -313,7 +354,7 @@ To read the waitlist, find the id with `pnpm exec cf d1 list` and run `pnpm exec
 - The downloaded workbook has the values, without the documents, source links or yellow marks.
 - Moving or sorting cells breaks their source links, because links belong to a cell address. They do follow when rows or columns are added or deleted.
 - A new row in a table doesn't get the formulas of its calculated columns, and references through several sheets, such as `Jan:Mar!B5`, stay as they are when rows are added to one of them.
-- There is one access key and no accounts: everyone who has it can use everything, and every question and extraction that goes through the server spends its API credit.
+- The API has one access key, also with accounts: everyone who has it can use all of it. Without accounts, everyone with the key can also spend the server's AI credit.
 
 ## Built with
 

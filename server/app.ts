@@ -5,10 +5,13 @@ import { csrf } from "hono/csrf";
 import { stream } from "hono/streaming";
 import { timingSafeEqual } from "hono/utils/buffer";
 import { z } from "zod";
+import type { ServerInfo } from "../shared/account.ts";
 import { type ExtractEvent, isMediaType, MAX_FILE_BYTES } from "../shared/extraction.ts";
 import { SYSTEM, TOOLS } from "../src/ai/assistant.ts";
 import { extract } from "../src/ai/extract.ts";
 import { Message, ModelError, type ReplyEvent } from "../src/ai/model.ts";
+import { createAccountRoutes, identify, limitAi, type WithUser } from "./account-routes.ts";
+import type { Accounts } from "./accounts.ts";
 import { readModel, type ServerModel } from "./model.ts";
 import type { OfficeResult, OfficeTask } from "./office.ts";
 import { createRunner, OFFICE_WORKER, type Run, WORKBOOK_WORKER } from "./runner.ts";
@@ -20,27 +23,34 @@ const MAX_CONVERSATION_BYTES = 4 * 1024 * 1024;
 const Conversation = z.object({ messages: z.array(Message).min(1) });
 
 interface Options {
-  /** The access key. Without one the API is off, and the app is open to whoever can reach the server. */
+  /** The access key. Without one the API is off, and without accounts too the app is open to whoever can reach the server. */
   key?: string | null;
+  /** With accounts, anyone can open the app, and people sign in to sync their files and to use the server's AI. */
+  accounts?: Accounts | null;
   model?: ServerModel;
   run?: Run<OfficeTask, OfficeResult>;
   runWorkbook?: Run<WorkbookTask, WorkbookResult>;
 }
 
-export function createApp({ key = null, model: { ask, recipient } = readModel(), run = createRunner(OFFICE_WORKER), runWorkbook = createRunner(WORKBOOK_WORKER) }: Options = {}) {
-  const app = new Hono();
+export function createApp({ key = null, accounts = null, model: { ask, recipient } = readModel(), run = createRunner(OFFICE_WORKER), runWorkbook = createRunner(WORKBOOK_WORKER) }: Options = {}) {
+  const app = new Hono<WithUser>();
 
   app.get("/health", (c) => c.json({ ok: true }));
   // Before the password below, because programs send the key in their own way.
   app.route("/v1", createV1(key, run, runWorkbook));
 
   // A browser asks for a password by itself and sends it along from then on. Any user name will do.
-  if (key !== null) app.use("*", basicAuth({ realm: "Agentic Docs", verifyUser: (_name, password) => timingSafeEqual(password, key) }));
+  if (key !== null && !accounts) app.use("*", basicAuth({ realm: "Agentic Docs", verifyUser: (_name, password) => timingSafeEqual(password, key) }));
 
-  app.get("/api/model", (c) => c.json({ recipient }));
-
-  // Each request spends API credit, so other websites must not be able to post here.
+  // Requests spend API credit and change files, so other websites must not be able to send them.
   app.use("/api/*", csrf());
+  if (accounts) {
+    for (const path of ["/api/server", "/api/extract", "/api/assistant"]) app.use(path, identify(accounts));
+    for (const path of ["/api/extract", "/api/assistant"]) app.use(path, limitAi(accounts));
+    app.route("/api", createAccountRoutes(accounts));
+  }
+
+  app.get("/api/server", (c) => c.json({ recipient, accounts: !!accounts, user: c.get("user") ?? null } satisfies ServerInfo));
 
   app.post(
     "/api/extract",

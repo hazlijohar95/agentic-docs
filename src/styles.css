@@ -136,6 +136,18 @@ main[data-panel="documents"] { grid-template-columns: minmax(0, 3fr) minmax(320p
 .planned li { display: grid; grid-template-columns: 200px 1fr; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); color: var(--text); }
 .planned strong { font-weight: 500; }
 
+.home-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--control); }
+.home-top .button { max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+.sync-note { margin: -4px 0 10px; color: var(--text); }
+.ask.account { width: min(420px, calc(100vw - 32px)); background: var(--raised); }
+.account-body { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.account-body strong { font-weight: 500; overflow-wrap: anywhere; }
+.account-body.field-error { padding-top: 0; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+/* The search box styles its only input. This one has fields. */
+.account .field input { height: 36px; padding: 0 10px; border: 0; font-size: 14px; }
+.account .field input:focus-visible { outline: 2px solid var(--accent); }
+
 .welcome > p { margin-bottom: 16px; color: var(--text); font-size: 16px; }
 .welcome .dropzone { width: 100%; min-height: 180px; margin: 0 0 10px; background: var(--raised); }
 .welcome .dropzone:hover { background: var(--fill); }
