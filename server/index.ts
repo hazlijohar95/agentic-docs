@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { readAccounts } from "./accounts.ts";
+import { readAccounts } from "./read-accounts.ts";
 import { createApp } from "./app.ts";
 import { readKey } from "./key.ts";
 

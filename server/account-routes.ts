@@ -2,14 +2,12 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { MAX_SYNC_BYTES } from "../shared/account.ts";
 import { type Accounts, ConflictError, FullError, type User, WrongCodeError } from "./accounts.ts";
 
 export interface WithUser {
   Variables: { user: User | null };
 }
 
-const HOUR = 60 * 60 * 1000;
 /** For each hour. One visitor uses up only their own share of an address, so they can't keep its owner from signing in. */
 const [CODES, CODES_PER_VISITOR, CODES_PER_ADDRESS, TRIES] = [6, 30, 60, 20];
 const Email = z.object({ email: z.email().max(254) });
@@ -35,10 +33,6 @@ export const limitAi = (accounts: Accounts): MiddlewareHandler<WithUser> => asyn
 /** Signing in and out, and the files of an account. */
 export function createAccountRoutes(accounts: Accounts) {
   const routes = new Hono<WithUser>();
-  const canAsk = createLimit(CODES, HOUR);
-  const canAskMore = createLimit(CODES_PER_VISITOR, HOUR);
-  const isAddressFree = createLimit(CODES_PER_ADDRESS, HOUR);
-  const canTry = createLimit(TRIES, HOUR);
 
   routes.use("*", async (c, next) => {
     await next();
@@ -51,8 +45,12 @@ export function createAccountRoutes(accounts: Accounts) {
     const email = request.email.toLowerCase();
     if (!accounts.allows(email)) return c.json({ message: "This address can't have an account here. Ask whoever runs this server." }, 403);
     // Three tries for each code and few codes an hour leave no room for guessing, or for flooding someone's inbox.
-    const visitor = visitorOf(c, accounts.isBehindProxy);
-    if (!canAskMore(visitor) || !canAsk(`${visitor} ${email}`) || !isAddressFree(email)) return c.json({ message: "Too many codes were asked for. Try again in an hour." }, 429);
+    const visitor = visitorOf(c, accounts.visitorHeader);
+    const isAllowed =
+      (await accounts.isWithin(CODES_PER_VISITOR, `codes ${visitor}`)) &&
+      (await accounts.isWithin(CODES, `codes ${visitor} ${email}`)) &&
+      (await accounts.isWithin(CODES_PER_ADDRESS, `codes to ${email}`));
+    if (!isAllowed) return c.json({ message: "Too many codes were asked for. Try again in an hour." }, 429);
     try {
       await accounts.sendCode(email);
     } catch (error) {
@@ -66,7 +64,7 @@ export function createAccountRoutes(accounts: Accounts) {
     const request = await readJson(c, Code);
     if (!request) return c.json({ message: "Enter the 8 digits from the email." }, 400);
     // Wrong tries use up the code of whoever it was sent to.
-    if (!canTry(visitorOf(c, accounts.isBehindProxy))) return c.json({ message: "Too many codes were tried. Try again in an hour." }, 429);
+    if (!(await accounts.isWithin(TRIES, `tries ${visitorOf(c, accounts.visitorHeader)}`))) return c.json({ message: "Too many codes were tried. Try again in an hour." }, 429);
     try {
       pass(c, await accounts.signIn(request.email.toLowerCase(), request.code));
       return c.json({ ok: true });
@@ -103,9 +101,9 @@ export function createAccountRoutes(accounts: Accounts) {
   files.get("/:id", async (c) => {
     const file = await accounts.loadFile(c.get("user"), c.req.param("id"));
     if (!file) return c.json({ message: "There is no such file." }, 404);
-    return c.body(new Uint8Array(file.content), 200, { "Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff", "X-Version": String(file.version) });
+    return c.body(file.content, 200, { "Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff", "X-Version": String(file.version) });
   });
-  files.put("/:id", bodyLimit({ maxSize: MAX_SYNC_BYTES, onError: (c) => c.json({ message: "It is too large for your account." }, 413) }), async (c) => save(c, Buffer.from(await c.req.arrayBuffer())));
+  files.put("/:id", bodyLimit({ maxSize: accounts.fileLimit, onError: (c) => c.json({ message: "It is too large for your account." }, 413) }), async (c) => save(c, Buffer.from(await c.req.arrayBuffer())));
   files.delete("/:id", (c) => save(c, null));
 
   const save = async (c: Context<{ Variables: { user: User } }>, content: Buffer | null) => {
@@ -133,25 +131,12 @@ function pass(c: Context, headers: Headers) {
   for (const cookie of headers.getSetCookie()) c.header("Set-Cookie", cookie, { append: true });
 }
 
-function visitorOf(c: Context, isBehindProxy: boolean): string {
+function visitorOf(c: Context, header: string | undefined): string {
   // The last address is the one the proxy added. Those before it can be made up.
-  if (isBehindProxy) return c.req.header("X-Forwarded-For")?.split(",").at(-1)?.trim() ?? "";
+  if (header) return c.req.header(header)?.split(",").at(-1)?.trim() ?? "";
   try {
     return getConnInfo(c).remote.address ?? "";
   } catch {
     return "";
   }
-}
-
-/** Counts in memory, so a restart starts again. */
-function createLimit(most: number, period: number) {
-  const used = new Map<string, { count: number; until: number }>();
-  return (key: string): boolean => {
-    const now = Date.now();
-    for (const [other, { until }] of used) if (until <= now) used.delete(other);
-    const entry = used.get(key) ?? { count: 0, until: now + period };
-    entry.count += 1;
-    used.set(key, entry);
-    return entry.count <= most;
-  };
 }
