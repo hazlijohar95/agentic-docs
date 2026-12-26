@@ -24,8 +24,7 @@ import type { OpenWorkbook } from "./outputs/OutputScreen.tsx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { SourceStrip } from "./SourceStrip.tsx";
 import { useAssistant } from "./useAssistant.ts";
-import { SAVE_LABELS, useSaving } from "./useSaving.ts";
-import { useServerModel } from "./useServerModel.ts";
+import { saveLabel, useSaving } from "./useSaving.ts";
 import { ChecksView } from "./views/ChecksView.tsx";
 import { InputsView } from "./views/InputsView.tsx";
 import { ReportView } from "./views/ReportView.tsx";
@@ -94,6 +93,10 @@ interface Props {
   /** Documents dropped on the page. */
   incoming: File[];
   visible: boolean;
+  /** Who the app's server asks for people without a model of their own, or null while that isn't known. */
+  serverModel: string | null;
+  /** Whether the account has every change. */
+  inAccount: boolean;
   onOpenFile: () => void;
   /** Makes a document or slides about the workbook saved under this id. */
   onPublish: (kind: OutputKind, publication: Publication, id: string) => void;
@@ -122,6 +125,8 @@ export function Workspace({
   initialSourcedCells,
   incoming,
   visible,
+  serverModel,
+  inAccount,
   onOpenFile,
   onPublish,
   output,
@@ -139,7 +144,7 @@ export function Workspace({
   /** Tells the assistant what came of its proposal, while that waits for a yes. */
   const answer = useRef<((outcome: Outcome) => void) | null>(null);
   const [settings, setSettings] = useState(loadSettings);
-  const sentTo = recipient(settings, useServerModel());
+  const sentTo = recipient(settings, serverModel);
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState<CellRef | null>(firstSheet ? { sheet: firstSheet, row: 0, col: 0 } : null);
   const [documents, setDocuments] = useState(initialDocuments);
@@ -620,7 +625,7 @@ export function Workspace({
         </a>
         <span className="workbook-name">{fileName}</span>
         <span className="save-state" role="status">
-          {SAVE_LABELS[saveState]}
+          {saveLabel(saveState, inAccount)}
         </span>
         {job && (
           <nav className="tabs views" aria-label="Views">

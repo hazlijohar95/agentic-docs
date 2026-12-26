@@ -16,6 +16,14 @@ export function loadProfile(): Profile {
   }
 }
 
+export function forgetProfile(): void {
+  try {
+    localStorage.removeItem(PLACE);
+  } catch {
+    // Nothing was kept.
+  }
+}
+
 export function saveProfile({ company, currency }: Profile): void {
   if (company === SAMPLE_COMPANY) return;
   try {

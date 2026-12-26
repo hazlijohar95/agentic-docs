@@ -1,5 +1,6 @@
 import { initWasm } from "@extend-ai/react-xlsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccountBox } from "./AccountBox.tsx";
 import { Home } from "./Home.tsx";
 import { jobs } from "./jobs/index.ts";
 import type { Job, Publication } from "./jobs/job.ts";
@@ -11,6 +12,7 @@ import { loadOutput, loadWorkbook } from "./lib/saved.ts";
 import type { SourcedCells } from "./lib/sheet.ts";
 import { applyEdit, type Difference, findDifferences } from "./lib/workbook.ts";
 import { type InsertFigure, type OpenWorkbook, OutputScreen } from "./outputs/OutputScreen.tsx";
+import { useAccount } from "./useAccount.ts";
 import { useWide } from "./useWide.ts";
 import { type Panel, Workspace } from "./Workspace.tsx";
 
@@ -60,6 +62,9 @@ export function App() {
   const saveOutput = useRef<(() => Promise<boolean>) | null>(null);
   const insert = useRef<InsertFigure | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const account = useAccount([project?.id, output?.id].filter((id) => id !== undefined));
+  const inAccount = !!account.server?.user && !!account.synced?.isComplete;
+  const [askingAccount, setAskingAccount] = useState(false);
 
   useEffect(() => {
     // Both are saved before moving on: an open document closes, and it may compare its figures with the open workbook.
@@ -150,6 +155,16 @@ export function App() {
       return { ...saved, lost, file: bytes, job, firstSheet: sheet, panel, documents: await Promise.all(documents.map(readDocument)), sourcedCells: new Map(sourcedCells) };
     }, isBeside);
 
+  const newer = [project && ({ kind: "workbook", ...project } as const), output].find((file) => file && account.synced?.newer.includes(file.id)) ?? null;
+  /** Takes the account's version of an open file. If this one was changed too, it stays as a copy. */
+  const openNewer = async ({ kind, id }: { kind: FileKind; id: string }) => {
+    const isSaved = await (kind === "workbook" ? save : saveOutput).current?.();
+    if (isSaved === false) return;
+    await account.sync(id);
+    if (kind !== "workbook") await openSavedOutput(id);
+    else await openSavedWorkbook(id, !showWorkspace);
+  };
+
   const split = (kind: FileKind, before: string, id: string) => {
     if (location.hash === addressOf(kind, before)) {
       history.replaceState(null, "", addressOf(kind, id));
@@ -160,7 +175,7 @@ export function App() {
       // The file beside it keeps following the version on the screen.
       if (showBoth) setOutput((current) => current && current.source === before ? { ...current, source: id } : current);
     } else setOutput((current) => current && { ...current, id });
-    setError("Another tab changed this file too. Your version is now saved as a separate file.");
+    setError("This file was changed somewhere else too. Your version is now saved as a separate file.");
   };
 
   const setSource = useCallback((source: string) => setOutput((current) => current && { ...current, source }), []);
@@ -240,6 +255,16 @@ export function App() {
           </button>
         </div>
       )}
+      {newer && (
+        <div className="notice notice-check" role="status">
+          <span>
+            <strong>{newer.fileName} was changed on another device.</strong> If you changed it here too, your version stays as a copy.
+          </span>
+          <button type="button" className="button" onClick={() => void openNewer(newer)}>
+            Open the new version
+          </button>
+        </div>
+      )}
       <div className={showBoth ? "screens is-split" : "screens"}>
         {project && (
           <Workspace
@@ -257,6 +282,8 @@ export function App() {
             initialSourcedCells={project.sourcedCells}
             incoming={incoming}
             visible={showWorkspace || showBoth}
+            serverModel={account.server?.recipient ?? null}
+            inAccount={inAccount}
             output={showBoth ? output.kind : null}
             onFigures={setLive}
             onInsert={async (key, figure, id) => {
@@ -285,6 +312,7 @@ export function App() {
               onBeside={wide ? showBeside : null}
               insertRef={insert}
               saveRef={saveOutput}
+              inAccount={inAccount}
               onSplit={(id) => split(output.kind, output.id, id)}
             />
           </div>
@@ -298,6 +326,8 @@ export function App() {
         {!wanted && (
           <Home
             open={project}
+            account={account}
+            onAccount={() => setAskingAccount(true)}
             onStart={(job) => void startJob(job)}
             onSample={() => void startSample()}
             onBlank={() => void startBlank("assistant")}
@@ -307,6 +337,13 @@ export function App() {
           />
         )}
       </div>
+      {askingAccount && (
+        <AccountBox
+          account={account}
+          onSaveOpen={async () => (await Promise.all([save.current?.(), saveOutput.current?.()])).every((isSaved) => isSaved !== false)}
+          onClose={() => setAskingAccount(false)}
+        />
+      )}
       {dropping && <div className="drop-hint">Drop to open</div>}
     </div>
   );

@@ -242,7 +242,7 @@ test("nothing works without the access key", async () => {
   expect((await app.request("/", { headers: { Authorization: `Basic ${btoa(`me:${KEY}`)}` } })).status).toBe(404);
   expect((await app.request("/health")).status).toBe(200);
   expect((await app.request("/api/assistant", { method: "POST" })).status).toBe(401);
-  expect((await app.request("/api/model")).status).toBe(401);
+  expect((await app.request("/api/server")).status).toBe(401);
   expect(ask).not.toHaveBeenCalled();
 
   const off = await createApp().request("/v1/create", { method: "POST", body: formOf({ workbook, format: "docx" }) });

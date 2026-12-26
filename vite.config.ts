@@ -2,6 +2,7 @@ import { cpSync } from "node:fs";
 import { getRequestListener } from "@hono/node-server";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { readAccounts } from "./server/accounts.ts";
 import { createApp } from "./server/app.ts";
 import { readKey } from "./server/key.ts";
 
@@ -9,8 +10,10 @@ import { readKey } from "./server/key.ts";
 function api(): Plugin {
   return {
     name: "api",
-    configureServer(server) {
-      const handle = getRequestListener(createApp({ key: readKey() }).fetch);
+    async configureServer(server) {
+      const accounts = await readAccounts();
+      server.httpServer?.on("close", () => void accounts?.close());
+      const handle = getRequestListener(createApp({ key: readKey(), accounts }).fetch);
       server.middlewares.use((request, response, next) => {
         if (/^\/(api|v1)\//.test(request.url ?? "")) void handle(request, response);
         else next();

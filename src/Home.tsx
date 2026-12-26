@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { jobs, plannedJobs } from "./jobs/index.ts";
 import type { Job } from "./jobs/job.ts";
 import { addressOf, KINDS, type OutputKind } from "./lib/kinds.ts";
-import { deleteFile, listFiles, type SavedFile } from "./lib/saved.ts";
+import { deleteFile, listFiles, onFilesChanged, type SavedFile } from "./lib/saved.ts";
 import { Mark } from "./Mark.tsx";
+import type { Account } from "./useAccount.ts";
 
 const MOST_RECENT = 5;
 const savedOn = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -11,6 +12,8 @@ const savedOn = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeSt
 interface Props {
   /** The workbook that is still open, if any. */
   open: { id: string; fileName: string } | null;
+  account: Account;
+  onAccount: () => void;
   onStart: (job: Job) => void;
   onSample: () => void;
   onBlank: () => void;
@@ -19,34 +22,45 @@ interface Props {
   onOpenFile: () => void;
 }
 
-export function Home({ open, onStart, onSample, onBlank, onDocument, onBlankOutput, onOpenFile }: Props) {
+export function Home({ open, account, onAccount, onStart, onSample, onBlank, onDocument, onBlankOutput, onOpenFile }: Props) {
   const [saved, setSaved] = useState<SavedFile[] | null>(null);
   const [showAll, setShowAll] = useState(false);
   // Without storage there is nothing to list. The workspace says so when a save fails.
   const refresh = () => listFiles().then(setSaved, () => setSaved([]));
-  useEffect(() => void refresh(), []);
+  useEffect(() => {
+    void refresh();
+    // Files can arrive from another device while this page is open.
+    return onFilesChanged(() => void refresh());
+  }, []);
 
   const others = (saved ?? []).filter(({ id }) => id !== open?.id);
+  const user = account.server?.user ?? null;
   const isNew = saved?.length === 0 && !open;
   const remove = async ({ id, fileName }: SavedFile) => {
-    if (!window.confirm(`Delete ${fileName} from this browser? This can't be undone.`)) return;
+    if (!window.confirm(`Delete ${fileName}${user ? " from this browser and your account" : " from this browser"}? This can't be undone.`)) return;
     await deleteFile(id).catch(() => undefined);
-    await refresh();
   };
 
   return (
     <div className="home">
       <div className="home-inner">
-        <p className="brand">
-          <Mark /> Agentic Docs
-        </p>
+        <div className="home-top">
+          <p className="brand">
+            <Mark /> Agentic Docs
+          </p>
+          {account.server?.accounts && (
+            <button type="button" className="button" onClick={onAccount}>
+              {user ? user.email : "Sign in"}
+            </button>
+          )}
+        </div>
         <h1>{isNew ? "Start with your spreadsheet" : "What are you working on?"}</h1>
         {isNew && (
           <div className="welcome">
             <p>Pick the numbers that matter, and get a memo or slides that stay linked to them.</p>
             <button type="button" className="dropzone" onClick={onOpenFile}>
               <strong>Drop an Excel file here</strong>
-              <span>or choose one. It stays in this browser.</span>
+              <span>or choose one. {user ? "It is saved to your account." : "It stays in this browser."}</span>
             </button>
             <button type="button" className="link" onClick={onSample}>
               No file at hand? Try a sample
@@ -92,7 +106,8 @@ export function Home({ open, onStart, onSample, onBlank, onDocument, onBlankOutp
 
         {others.length > 0 && (
           <>
-            <h2>Saved in this browser</h2>
+            <h2>{user ? "Your files" : "Saved in this browser"}</h2>
+            <SyncNote account={account} onAccount={onAccount} files={others} />
             <ul className="saved">
               {(showAll ? others : others.slice(0, MOST_RECENT)).map((file) => (
                 <li key={file.id}>
@@ -123,6 +138,44 @@ export function Home({ open, onStart, onSample, onBlank, onDocument, onBlankOutp
           ))}
         </ul>
       </div>
+    </div>
+  );
+}
+
+/** Whether the files are in the account, or that they could be. */
+function SyncNote({ account: { server, synced, problem, sync }, onAccount, files }: { account: Account; onAccount: () => void; files: SavedFile[] }) {
+  if (!server?.accounts) return null;
+  if (!server.user) {
+    return (
+      <p className="sync-note">
+        <button type="button" className="link" onClick={onAccount}>
+          Sign in
+        </button>{" "}
+        to open them on other computers too, and to keep them when this browser is cleared.
+      </p>
+    );
+  }
+  if (problem) {
+    return (
+      <p className="sync-note" role="status">
+        Not synced. {problem}{" "}
+        <button type="button" className="link" onClick={() => void sync()}>
+          Try again
+        </button>
+      </p>
+    );
+  }
+  if (!synced) return <p className="sync-note" role="status">Syncing</p>;
+  const nameOf = (id: string) => files.find((file) => file.id === id)?.fileName ?? "The open file";
+  return (
+    <div className="sync-note" role="status">
+      {synced.isComplete && <p>Saved to your account.</p>}
+      {synced.refused.map(({ id, message }) => (
+        <p key={id}>
+          {nameOf(id)} is only in this browser. {message}
+        </p>
+      ))}
+      {synced.foreign > 0 && <p>{synced.foreign === 1 ? "1 file here belongs" : `${synced.foreign} files here belong`} to another account, so yours doesn't get {synced.foreign === 1 ? "it" : "them"}.</p>}
     </div>
   );
 }

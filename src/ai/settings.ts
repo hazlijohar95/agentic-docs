@@ -44,6 +44,8 @@ export function saveSettings(settings: ModelSettings): boolean {
   }
 }
 
+export const forgetSettings = (): void => void saveSettings(SERVER);
+
 /** Why these settings can't work, or null. */
 export function refuseSettings(settings: ModelSettings): string | null {
   if (settings.use === "server") return null;

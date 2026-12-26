@@ -5,7 +5,9 @@ const PAUSE = 1000;
 
 export type SaveState = "untouched" | "saving" | "saved" | "failed";
 
-export const SAVE_LABELS: Record<SaveState, string> = { untouched: "", saving: "Saving", saved: "Saved in this browser", failed: "Not saved" };
+/** `inAccount` tells whether the account has everything too. */
+export const saveLabel = (state: SaveState, inAccount: boolean): string =>
+  ({ untouched: "", saving: "Saving", saved: inAccount ? "Saved to your account" : "Saved in this browser", failed: "Not saved" })[state];
 
 interface Options {
   id: string;

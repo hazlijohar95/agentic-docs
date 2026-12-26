@@ -120,7 +120,7 @@ test("the server can use any service, and says which", async () => {
 
   const model = readModel({ AI_BASE_URL: "http://models.internal:4000/v1", AI_MODEL: "m", AI_API_KEY: "ours" });
   const app = createApp({ model });
-  expect(await (await app.request("/api/model")).json()).toEqual({ recipient: "models.internal:4000" });
+  expect(await (await app.request("/api/server")).json()).toEqual({ recipient: "models.internal:4000", accounts: false, user: null });
   const fetch = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response("no", { status: 401 }));
   vi.stubGlobal("fetch", fetch);
   const answer = await app.request("http://localhost/api/assistant", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", text: "Hi" }] }), headers: { Origin: "http://localhost", "Content-Type": "application/json" } });
