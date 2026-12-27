@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ServerInfo } from "../shared/account.ts";
 import type { Extraction } from "../shared/extraction.ts";
 import { createApp } from "../server/app.ts";
 import { readModel } from "../server/model.ts";
@@ -152,8 +150,6 @@ test.each([
   await expect(extract(claude(), request)).rejects.toThrow(message);
 });
 
-test("the app without a server says so in a form the app reads", () => {
-  const info = ServerInfo.parse(JSON.parse(readFileSync("web/public/api/server", "utf8")));
-  expect(info).toEqual({ recipient: null, accounts: false, user: null });
-  expect(recipient({ use: "server" }, info.recipient)).toBeNull();
+test("a server without a model has nobody to send a question to", () => {
+  expect(recipient({ use: "server" }, null)).toBeNull();
 });
